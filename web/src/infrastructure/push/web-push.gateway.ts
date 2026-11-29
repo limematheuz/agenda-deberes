@@ -16,6 +16,18 @@ function base64UrlABytes(s: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+function mismaClaveVapid(sub: PushSubscription, clavePublica: string): boolean {
+  const actual = sub.options?.applicationServerKey;
+  if (!actual) return true;
+  const a = new Uint8Array(actual);
+  const b = base64UrlABytes(clavePublica);
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 export function registrarServiceWorker(): void {
   if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js");
 }
@@ -97,6 +109,15 @@ export async function activarPush(): Promise<EstadoPush> {
       if (userId) {
         const reg = await navigator.serviceWorker.ready;
         let sub = await reg.pushManager.getSubscription();
+        if (sub && !mismaClaveVapid(sub, VAPID_PUBLICA)) {
+          try {
+            await supabase.from("push_subscriptions").delete().eq("endpoint", sub.endpoint);
+          } catch {
+            /* ignore */
+          }
+          await sub.unsubscribe().catch(() => false);
+          sub = null;
+        }
         if (!sub) {
           sub = await reg.pushManager.subscribe({
             userVisibleOnly: true,

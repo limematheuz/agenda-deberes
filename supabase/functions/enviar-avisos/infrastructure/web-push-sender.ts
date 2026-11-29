@@ -17,7 +17,7 @@ export class WebPushSender implements PushSender {
       return "ok";
     } catch (e) {
       const code = (e as { statusCode?: number }).statusCode;
-      if (code === 404 || code === 410) return "caducada"; // suscripción caducada
+      if (code === 401 || code === 403 || code === 404 || code === 410) return "caducada"; // suscripción caducada o VAPID distinta
       console.error("Fallo al enviar el aviso", code ?? e);
       return "error";
     }
