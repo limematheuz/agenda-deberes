@@ -1,11 +1,20 @@
-import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
-import { tipoLabel, type Asignatura, type ISODate, type NuevaTarea, type Tarea, type TareaEditable, type TipoTarea } from "../../../domain/entities";
-import { tiposPersonalizados } from "../Tabs/Tabs";
+import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from "react";
+import {
+  tipoLabel,
+  type Asignatura,
+  type DefinicionFiltro,
+  type ISODate,
+  type NuevaTarea,
+  type Tarea,
+  type TareaEditable,
+  type TipoTarea,
+} from "../../../domain/entities";
 import { describeDays, urgencyOf } from "../../../domain/urgency";
 import { colorVar } from "../../colors";
 import { fromISO, monthGrid } from "../../../domain/dates";
 import { segmentarTextoConEnlaces } from "../../../domain/links";
 import { Icon } from "../Icon/Icon";
+import { Dialog } from "../Dialog/Dialog";
 import "../../styles/list.css";
 import "./DayPanel.css";
 
@@ -13,6 +22,10 @@ interface Props {
   fecha: ISODate;
   tareas: readonly Tarea[];
   asignaturas: readonly Asignatura[];
+  tiposDisponibles: readonly DefinicionFiltro[];
+  definicionesFiltros: readonly DefinicionFiltro[];
+  mapaTipos: ReadonlyMap<TipoTarea, DefinicionFiltro>;
+  tipoInicial?: TipoTarea | null;
   onAdd: (n: NuevaTarea) => Promise<void>;
   onToggle: (t: Tarea) => Promise<void>;
   onUpdate: (id: string, cambios: TareaEditable) => Promise<void>;
@@ -68,16 +81,67 @@ function TaskDescription({ texto }: { texto: string }) {
   );
 }
 
-export function DayPanel({ fecha, tareas, asignaturas, onAdd, onToggle, onUpdate, onRemove, asignaturaInicial = null }: Props) {
-  const tipos = tiposPersonalizados();
+export function DayPanel({
+  fecha,
+  tareas,
+  asignaturas,
+  tiposDisponibles,
+  definicionesFiltros,
+  mapaTipos,
+  tipoInicial = null,
+  onAdd,
+  onToggle,
+  onUpdate,
+  onRemove,
+  asignaturaInicial = null,
+}: Props) {
+  const resolverTipoPorDefecto = (): TipoTarea => {
+    if (tipoInicial && tiposDisponibles.some((t) => t.value === tipoInicial)) {
+      return tipoInicial;
+    }
+    return tiposDisponibles[0]?.value ?? definicionesFiltros[0]?.value ?? "ejercicio";
+  };
+
   const [titulo, setTitulo] = useState("");
   const [descripcion, setDescripcion] = useState("");
-  const [tipo, setTipo] = useState<TipoTarea>(() => tipos[0]?.value ?? "ejercicio");
+  const [tipo, setTipo] = useState<TipoTarea>(resolverTipoPorDefecto);
   const [asignaturaId, setAsignaturaId] = useState(asignaturaInicial ?? "");
   const [hora, setHora] = useState("");
   const [edicion, setEdicion] = useState<Tarea | null>(null);
   const [confirmarBorrado, setConfirmarBorrado] = useState<Tarea | null>(null);
-  useEffect(() => setAsignaturaId(asignaturaInicial ?? ""), [asignaturaInicial, fecha]);
+
+  useEffect(() => {
+    setAsignaturaId(asignaturaInicial ?? "");
+  }, [asignaturaInicial, fecha]);
+
+  useEffect(() => {
+    if (tipoInicial && tiposDisponibles.some((t) => t.value === tipoInicial)) {
+      setTipo(tipoInicial);
+    }
+  }, [tipoInicial, fecha]);
+
+  useEffect(() => {
+    if (!tiposDisponibles.some((t) => t.value === tipo)) {
+      setTipo(resolverTipoPorDefecto());
+    }
+  }, [tiposDisponibles, tipo]);
+
+  const opcionesEdicion = useMemo(() => {
+    if (!edicion) return definicionesFiltros;
+    if (definicionesFiltros.some((d) => d.value === edicion.tipo)) return definicionesFiltros;
+    return [
+      ...definicionesFiltros,
+      {
+        value: edicion.tipo,
+        label: tipoLabel(edicion.tipo),
+        baseLabel: tipoLabel(edicion.tipo),
+        color: "#98a2b3",
+        visible: true,
+        esExtra: true,
+      },
+    ];
+  }, [definicionesFiltros, edicion]);
+
   const [horaSeleccionada = "", minutoSeleccionado = "00"] = hora.split(":");
   const cambiarHora = (nuevaHora: string): void => setHora(nuevaHora ? `${nuevaHora}:${minutoSeleccionado}` : "");
   const cambiarMinuto = (nuevoMinuto: string): void => setHora(horaSeleccionada ? `${horaSeleccionada}:${nuevoMinuto}` : "");
@@ -111,9 +175,16 @@ export function DayPanel({ fecha, tareas, asignaturas, onAdd, onToggle, onUpdate
         {tareas.length === 0 && <li className="muted">Nada apuntado para este día.</li>}
         {tareas.map((t) => {
           const a = asignaturas.find((x) => x.id === t.asignaturaId);
+          const infoTipo = mapaTipos.get(t.tipo);
+          const etiquetaTipo = infoTipo?.label ?? tipoLabel(t.tipo);
+          const colorTipo = infoTipo?.color ?? "#98a2b3";
           const editando = edicion?.id === t.id;
           return (
-            <li key={t.id} className={`item task-detail u-${urgencyOf(t)}${t.hecha ? " done" : ""}${editando ? " editing" : ""}`} style={colorVar(a?.color)}>
+            <li
+              key={t.id}
+              className={`item task-detail u-${urgencyOf(t)}${t.hecha ? " done" : ""}${editando ? " editing" : ""}`}
+              style={colorVar(a?.color ?? infoTipo?.color)}
+            >
               <input type="checkbox" checked={t.hecha} aria-label="Marcar como hecho" onChange={() => void onToggle(t)} />
               {editando && edicion ? (
                 <div className="task-edit body">
@@ -128,7 +199,15 @@ export function DayPanel({ fecha, tareas, asignaturas, onAdd, onToggle, onUpdate
                   />
                   <div className="task-edit-grid">
                     <div className="task-edit-schedule"><TaskDatePicker value={edicion.fecha} onChange={(nuevaFecha) => setEdicion({ ...edicion, fecha: nuevaFecha })} /><div className="task-edit-time"><select aria-label="Hora de la tarea" value={horaEdicion} onChange={(e) => cambiarHoraEdicion(e.target.value)}><option value="">Hora</option>{Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0")).map((valor) => <option key={valor} value={valor}>{valor}</option>)}</select><span>:</span><select aria-label="Minutos de la tarea" value={minutoEdicion} disabled={!horaEdicion} onChange={(e) => cambiarMinutoEdicion(e.target.value)}>{["00", "15", "30", "45"].map((valor) => <option key={valor} value={valor}>{valor}</option>)}</select></div></div>
-                    <div className="task-edit-classification"><select aria-label="Tipo" value={edicion.tipo} onChange={(e) => setEdicion({ ...edicion, tipo: e.target.value as TipoTarea })}>{tipos.map((opcion) => <option key={opcion.value} value={opcion.value}>{opcion.label}</option>)}</select><select aria-label="Categoría" value={edicion.asignaturaId ?? ""} onChange={(e) => setEdicion({ ...edicion, asignaturaId: e.target.value || null })}><option value="">Sin categoría</option>{asignaturas.map((asignatura) => <option key={asignatura.id} value={asignatura.id}>{asignatura.nombre}</option>)}</select></div>
+                    <div className="task-edit-classification">
+                      <select aria-label="Tipo" value={edicion.tipo} onChange={(e) => setEdicion({ ...edicion, tipo: e.target.value as TipoTarea })}>
+                        {opcionesEdicion.map((opcion) => <option key={opcion.value} value={opcion.value}>{opcion.label}</option>)}
+                      </select>
+                      <select aria-label="Categoría" value={edicion.asignaturaId ?? ""} onChange={(e) => setEdicion({ ...edicion, asignaturaId: e.target.value || null })}>
+                        <option value="">Sin categoría</option>
+                        {asignaturas.map((asignatura) => <option key={asignatura.id} value={asignatura.id}>{asignatura.nombre}</option>)}
+                      </select>
+                    </div>
                   </div>
                   <div className="task-edit-actions"><button type="button" className="task-action" onClick={() => setEdicion(null)}>Cancelar</button><button type="button" className="task-action save" onClick={guardarEdicion}>Guardar cambios</button></div>
                 </div>
@@ -138,7 +217,7 @@ export function DayPanel({ fecha, tareas, asignaturas, onAdd, onToggle, onUpdate
                   {t.descripcion && <TaskDescription texto={t.descripcion} />}
                   <span className="task-meta"><span><Icon name="calendar" size={14} />{fechaLarga(t.fecha)}</span>{t.hora && <span><Icon name="clock" size={14} />{t.hora.slice(0, 5)}</span>}</span>
                   <span className="chips">
-                    <span className={`chip tipo-${t.tipo}`} style={{ "--task-tag": tipos.find((opcion) => opcion.value === t.tipo)?.color ?? "#98a2b3" } as CSSProperties}>{tipos.find((opcion) => opcion.value === t.tipo)?.label ?? tipoLabel(t.tipo)}</span>
+                    <span className={`chip tipo-${t.tipo}`} style={{ "--task-tag": colorTipo } as CSSProperties}>{etiquetaTipo}</span>
                     {a && <span className="chip category-chip" style={{ "--c": a.color } as CSSProperties}><i className="dot" style={{ background: a.color }} />{a.nombre}</span>}
                     {!t.hecha && <span className="when2">{describeDays(t.fecha)}</span>}
                   </span>
@@ -162,7 +241,7 @@ export function DayPanel({ fecha, tareas, asignaturas, onAdd, onToggle, onUpdate
         <div className="row">
           <div className="time-selects" aria-label="Hora opcional"><select className="native-select" value={horaSeleccionada} onChange={(e) => cambiarHora(e.target.value)} aria-label="Hora"><option value="">Hora</option>{Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0")).map((h) => <option key={h} value={h}>{h}</option>)}</select><span>:</span><select className="native-select" value={minutoSeleccionado} onChange={(e) => cambiarMinuto(e.target.value)} disabled={!horaSeleccionada} aria-label="Minutos">{["00", "15", "30", "45"].map((m) => <option key={m} value={m}>{m}</option>)}</select></div>
           <select className="native-select" value={tipo} onChange={(e) => setTipo(e.target.value as TipoTarea)} aria-label="Tipo">
-            {tipos.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+            {tiposDisponibles.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
           </select>
           <select className="native-select" value={asignaturaId} onChange={(e) => setAsignaturaId(e.target.value)} aria-label="Categoría">
             <option value="">Sin categoría</option>
@@ -171,7 +250,33 @@ export function DayPanel({ fecha, tareas, asignaturas, onAdd, onToggle, onUpdate
         </div>
         <button type="submit" className="primary">Añadir tarea</button>
       </form>}
-      {confirmarBorrado && <div className="confirm-delete" role="alertdialog" aria-modal="true" aria-labelledby="delete-title"><div className="confirm-delete-card"><h3 id="delete-title">¿Eliminar tarea?</h3><p>Vas a eliminar “{confirmarBorrado.titulo}”. Esta acción no se puede deshacer.</p><div><button type="button" className="task-action" onClick={() => setConfirmarBorrado(null)}>Cancelar</button><button type="button" className="task-action remove" onClick={() => { void onRemove(confirmarBorrado.id); setConfirmarBorrado(null); }}>Eliminar tarea</button></div></div></div>}
+      <Dialog
+        abierto={Boolean(confirmarBorrado)}
+        titulo="¿Eliminar tarea?"
+        onCerrar={() => setConfirmarBorrado(null)}
+        compacto
+      >
+        <div className="alert-dialog-body">
+          <p>
+            Vas a eliminar <strong>“{confirmarBorrado?.titulo}”</strong>. Esta acción no se puede deshacer.
+          </p>
+          <div className="alert-dialog-actions">
+            <button type="button" className="secondary" autoFocus onClick={() => setConfirmarBorrado(null)}>
+              Cancelar
+            </button>
+            <button
+              type="button"
+              className="primary danger"
+              onClick={() => {
+                if (confirmarBorrado) void onRemove(confirmarBorrado.id);
+                setConfirmarBorrado(null);
+              }}
+            >
+              Eliminar tarea
+            </button>
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 }

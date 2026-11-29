@@ -1,17 +1,36 @@
--- Ejecutar una vez en el SQL Editor, sustituyendo TU-PROYECTO y TU_CRON_SECRET.
--- Dos avisos diarios (UTC): 07:00 (mañana en Madrid) y 17:00 (tarde en Madrid) para tareas cuyos plazos vencen al cambiar el día.
--- Los avisos generados al crear o editar tareas en la app se envían de inmediato al instante.
+-- Ejecutar una vez en el SQL Editor de Supabase, sustituyendo TU_CRON_SECRET por el mismo valor
+-- configurado en `supabase secrets set CRON_SECRET=...`.
+-- Se ejecuta cada 5 minutos para disparar avisos de tareas con hora exacta, recordatorios y resúmenes
+-- diarios incluso cuando la app está completamente cerrada.
 create extension if not exists pg_cron;
 create extension if not exists pg_net;
 
-select cron.schedule('avisos-manana', '0 7 * * *', $$
-  select net.http_post(
-    url := 'https://TU-PROYECTO.supabase.co/functions/v1/enviar-avisos',
-    headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-secret', 'TU_CRON_SECRET'),
-    body := '{}'::jsonb) $$);
+-- Limpiar trabajos antiguos si existían
+do $$
+begin
+  perform cron.unschedule('avisos-manana');
+exception when others then null;
+end $$;
 
-select cron.schedule('avisos-tarde', '0 17 * * *', $$
+do $$
+begin
+  perform cron.unschedule('avisos-tarde');
+exception when others then null;
+end $$;
+
+do $$
+begin
+  perform cron.unschedule('avisos-push-5min');
+exception when others then null;
+end $$;
+
+select cron.schedule('avisos-push-5min', '*/5 * * * *', $$
   select net.http_post(
-    url := 'https://TU-PROYECTO.supabase.co/functions/v1/enviar-avisos',
-    headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-secret', 'TU_CRON_SECRET'),
-    body := '{}'::jsonb) $$);
+    url := 'https://henwpuqmmlqwwrucuqcm.supabase.co/functions/v1/enviar-avisos',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'x-cron-secret', 'TU_CRON_SECRET'
+    ),
+    body := '{"modo":"cron"}'::jsonb
+  )
+$$);

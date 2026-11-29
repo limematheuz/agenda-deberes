@@ -1,5 +1,5 @@
 // Puertos: lo que la aplicación necesita del exterior. La infraestructura los implementa.
-import type { Asignatura, ClaseSemanal, NotaBloc, NuevaAsignatura, NuevaTarea, Recordatorio, Tarea, TareaEditable } from "./entities";
+import type { Asignatura, ClaseSemanal, NotaBloc, NuevaAsignatura, NuevaTarea, PreferenciasFiltros, Recordatorio, Tarea, TareaEditable } from "./entities";
 
 export type EstadoPush = "no-soportado" | "bloqueado" | "inactivo" | "activo";
 
@@ -12,6 +12,7 @@ export interface AgendaCloudState {
   recordatorios?: Recordatorio[];
   notasBloc?: NotaBloc[];
   coloresBloc?: string[];
+  filtrosTarea?: PreferenciasFiltros;
   updatedAt?: string;
 }
 

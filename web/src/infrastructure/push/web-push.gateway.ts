@@ -29,8 +29,9 @@ export async function estadoPush(): Promise<EstadoPush> {
         const reg = await navigator.serviceWorker.ready;
         const sub = await reg.pushManager.getSubscription();
         if (sub) return "activo";
+        return "inactivo";
       } catch {
-        // Sin red o sin pushManager activo; sigue habiendo permiso local
+        return "inactivo";
       }
     }
     return "activo";
@@ -42,7 +43,6 @@ async function guardarSuscripcionUsuario(userId: string, sub: PushSubscription):
   const { endpoint, keys } = sub.toJSON();
   if (!endpoint || !keys?.p256dh || !keys.auth) return false;
 
-  // 1) Si el usuario actual ya tiene este endpoint registrado, actualizamos sus claves por id.
   const { data: propia } = await supabase
     .from("push_subscriptions")
     .select("id")
@@ -57,7 +57,6 @@ async function guardarSuscripcionUsuario(userId: string, sub: PushSubscription):
     return !error;
   }
 
-  // 2) Insertamos una nueva fila asociada explícitamente al user_id actual.
   const { error } = await supabase
     .from("push_subscriptions")
     .insert({ user_id: userId, endpoint, p256dh: keys.p256dh, auth: keys.auth });
@@ -83,7 +82,6 @@ export async function activarPush(): Promise<EstadoPush> {
       });
   if (permiso !== "granted") return estadoPush();
 
-  // Confirmación inmediata en el centro de notificaciones del dispositivo (Mac / Android) la primera vez
   if (!yaTeniaPermiso) {
     void mostrarNotificacionDispositivo(
       "CalendarAppio · Avisos activados",
@@ -116,7 +114,7 @@ export async function activarPush(): Promise<EstadoPush> {
             });
             await guardarSuscripcionUsuario(userId, nuevaSub);
           } catch {
-            // Mantenemos el estado activo local del navegador
+            // Mantenemos el permiso local si el push remoto falló temporalmente
           }
         }
       }
@@ -145,6 +143,60 @@ export async function dispararPushInmediato(): Promise<void> {
     await supabase.functions.invoke("enviar-avisos", { body: { modo: "inmediato" } });
   } catch {
     // Si falla (sin red o función no desplegada), no interrumpe la UX local
+  }
+}
+
+export interface ResultadoPruebaPush {
+  ok: boolean;
+  detalle: string;
+}
+
+/** Envía una notificación Web Push real desde el servidor para verificar recepción con la app cerrada. */
+export async function probarPushRemoto(): Promise<ResultadoPruebaPush> {
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    return { ok: false, detalle: "Sin conexión a internet para probar el envío push remoto." };
+  }
+  try {
+    await activarPush();
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) {
+      return { ok: false, detalle: "Inicia sesión para probar el envío push." };
+    }
+    const { data, error } = await supabase.functions.invoke("enviar-avisos", {
+      body: { modo: "prueba" },
+    });
+    if (error) {
+      const msg = error.message ?? "";
+      if (msg.includes("404") || msg.toLowerCase().includes("not found") || msg.includes("Failed to send a request")) {
+        return {
+          ok: false,
+          detalle: "La función 'enviar-avisos' aún no está desplegada en Supabase (404).",
+        };
+      }
+      return { ok: false, detalle: `Error al contactar con el servidor push: ${msg}` };
+    }
+    const res = data as { ok?: boolean; enviadas?: number; suscripciones?: number; error?: string } | null;
+    if (res?.ok && (res.enviadas ?? 0) > 0) {
+      return {
+        ok: true,
+        detalle: `Push real enviado a ${res.enviadas} dispositivo${res.enviadas === 1 ? "" : "s"}.`,
+      };
+    }
+    if (res && res.suscripciones === 0) {
+      return {
+        ok: false,
+        detalle: "No hay ningún dispositivo suscrito en push_subscriptions. Pulsa «Activar avisos» en este dispositivo.",
+      };
+    }
+    return {
+      ok: false,
+      detalle: res?.error || "El servidor no pudo entregar el push (revisa claves VAPID en Supabase).",
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      detalle: e instanceof Error ? e.message : "Error desconocido al probar push remoto.",
+    };
   }
 }
 

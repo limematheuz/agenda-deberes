@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { todayISO } from "../../../domain/dates";
-import type { Recordatorio, Tarea } from "../../../domain/entities";
+import type { DefinicionFiltro, Recordatorio, Tarea, TipoTarea } from "../../../domain/entities";
 import { describeDays, urgencyOf } from "../../../domain/urgency";
 import type { EstadoPush } from "../../../domain/ports";
 import { Icon } from "../Icon/Icon";
@@ -10,6 +10,7 @@ import "./NotificationPanel.badge.css";
 export function NotificationPanel({
   tareas,
   recordatorios = [],
+  mapaTipos,
   estado,
   onActivate,
   onTest,
@@ -18,6 +19,7 @@ export function NotificationPanel({
 }: {
   tareas: readonly Tarea[];
   recordatorios?: readonly Recordatorio[];
+  mapaTipos?: ReadonlyMap<TipoTarea, DefinicionFiltro>;
   estado: EstadoPush;
   onActivate: () => void;
   onTest?: () => void;
@@ -89,14 +91,17 @@ export function NotificationPanel({
                   </button>
                 </li>
               ))}
-              {groups[tab].slice(0, 6).map((t) => (
-                <li key={t.id}>
-                  <button onClick={() => { onSelect(t); setOpen(false); }}>
-                    <b>{t.titulo}</b>
-                    <span>{describeDays(t.fecha)}</span>
-                  </button>
-                </li>
-              ))}
+              {groups[tab].slice(0, 6).map((t) => {
+                const etiquetaTipo = mapaTipos?.get(t.tipo)?.label;
+                return (
+                  <li key={t.id}>
+                    <button onClick={() => { onSelect(t); setOpen(false); }}>
+                      <b>{t.titulo}</b>
+                      <span>{etiquetaTipo ? `${etiquetaTipo} · ${describeDays(t.fecha)}` : describeDays(t.fecha)}</span>
+                    </button>
+                  </li>
+                );
+              })}
               {groups[tab].length === 0 && recsEnTab.length === 0 && <li className="none">No hay avisos en esta categoría.</li>}
             </ul>
           </section>

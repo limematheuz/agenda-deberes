@@ -21,6 +21,7 @@ const USER_LOCAL_STORAGE_KEYS = [
   "agenda-mostrar-clases-calendario",
   "agenda-recordatorios-lista",
   "agenda-bloc-notas",
+  "agenda-filtros",
 ];
 
 export function getActiveUserId(): string | null {
@@ -33,6 +34,10 @@ export function getActiveUserId(): string | null {
 
 export function clearAllLocalSessionCaches(): void {
   try {
+    const prevUser = localStorage.getItem(ACTIVE_USER_KEY);
+    if (prevUser) {
+      localStorage.removeItem(`agenda-cloud-state-cache-${prevUser}`);
+    }
     for (const key of USER_LOCAL_STORAGE_KEYS) {
       localStorage.removeItem(key);
     }

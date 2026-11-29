@@ -15,6 +15,7 @@ import {
 
 type Row = Database["public"]["Tables"]["tareas"]["Row"];
 const FALLBACK_DESC_KEY = "agenda-descripciones-fallback";
+let columnaDescripcionDisponible: boolean | null = null;
 const readFallbackDesc = (): Record<string, string> => {
   try { return JSON.parse(localStorage.getItem(FALLBACK_DESC_KEY) ?? "{}"); } catch { return {}; }
 };
@@ -39,9 +40,15 @@ const fromRow = (r: Row, fallback: Readonly<Record<string, string>>): Tarea => (
 async function createRemote(n: NuevaTarea): Promise<Tarea> {
   const descripcion = n.descripcion?.trim() || null;
   const base = { titulo: n.titulo, tipo: n.tipo, fecha: n.fecha, hora: n.hora, asignatura_id: n.asignaturaId };
-  let res = await supabase.from("tareas").insert({ ...base, descripcion }).select().single();
+  let res =
+    columnaDescripcionDisponible === false
+      ? await supabase.from("tareas").insert(base).select().single()
+      : await supabase.from("tareas").insert({ ...base, descripcion }).select().single();
   if (res.error && res.error.message.includes("descripcion")) {
+    columnaDescripcionDisponible = false;
     res = await supabase.from("tareas").insert(base).select().single();
+  } else if (!res.error && columnaDescripcionDisponible === null) {
+    columnaDescripcionDisponible = true;
   }
   assertOk(res.error);
   if (!res.data) throw new Error("No se recibió la tarea creada");
@@ -56,10 +63,13 @@ async function setDoneRemote(id: string, hecha: boolean): Promise<void> {
 async function updateRemote(id: string, cambios: TareaEditable): Promise<void> {
   const descripcion = cambios.descripcion === undefined ? undefined : (cambios.descripcion?.trim() || null);
   const base = { titulo: cambios.titulo, tipo: cambios.tipo, fecha: cambios.fecha, hora: cambios.hora, asignatura_id: cambios.asignaturaId };
-  const payload = descripcion === undefined ? base : { ...base, descripcion };
+  const payload = descripcion === undefined || columnaDescripcionDisponible === false ? base : { ...base, descripcion };
   let { error } = await supabase.from("tareas").update(payload).eq("id", id);
   if (error && error.message.includes("descripcion")) {
+    columnaDescripcionDisponible = false;
     ({ error } = await supabase.from("tareas").update(base).eq("id", id));
+  } else if (!error && descripcion !== undefined && columnaDescripcionDisponible === null) {
+    columnaDescripcionDisponible = true;
   }
   assertOk(error);
   if (descripcion !== undefined) saveFallbackDesc(id, descripcion);

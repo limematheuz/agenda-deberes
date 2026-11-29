@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import { agruparPorDia } from "../../../domain/agenda";
-import { type Asignatura, type ISODate, type Tarea } from "../../../domain/entities";
+import { type Asignatura, type DefinicionFiltro, type ISODate, type Tarea, type TipoTarea } from "../../../domain/entities";
 import { addDays, fromISO, todayISO } from "../../../domain/dates";
 import { TareaPill } from "../TareaPill/TareaPill";
 import "./WeekView.css";
@@ -9,6 +9,7 @@ interface Props {
   inicio: ISODate; // lunes
   tareas: readonly Tarea[];
   asignaturas: ReadonlyMap<string, Asignatura>;
+  mapaTipos: ReadonlyMap<TipoTarea, DefinicionFiltro>;
   onSelectDay: (d: ISODate) => void;
   onToggle: (t: Tarea) => void;
   onDropSubject: (d: ISODate, asignaturaId: string, hora: string | null) => void;
@@ -81,7 +82,7 @@ function distribuirBloquesDia(bloques: BloqueDia[]): BloquePosicion[] {
   return resultado;
 }
 
-export function WeekView({ inicio, tareas, asignaturas, onSelectDay, onToggle, onDropSubject, onDropScheduleClass, onMoveTask, dias = 7 }: Props) {
+export function WeekView({ inicio, tareas, asignaturas, mapaTipos, onSelectDay, onToggle, onDropSubject, onDropScheduleClass, onMoveTask, dias = 7 }: Props) {
   const porDia = useMemo(() => agruparPorDia(tareas), [tareas]);
   const hoy = todayISO();
   const [ahora, setAhora] = useState(() => new Date());
@@ -198,6 +199,7 @@ export function WeekView({ inicio, tareas, asignaturas, onSelectDay, onToggle, o
                   {bloques.map((b) => {
                     const t = b.tarea;
                     const a = t.asignaturaId ? asignaturas.get(t.asignaturaId) : undefined;
+                    const infoTipo = mapaTipos.get(t.tipo);
                     const detalle = t.hora?.slice(0, 5);
                     return (
                       <div
@@ -212,7 +214,7 @@ export function WeekView({ inicio, tareas, asignaturas, onSelectDay, onToggle, o
                         }}
                         onClick={(e) => { e.stopPropagation(); onSelectDay(d); }}
                       >
-                        <TareaPill tarea={t} color={a?.color} detalle={detalle} onToggle={onToggle} compacto={dias !== 1} />
+                        <TareaPill tarea={t} color={a?.color ?? infoTipo?.color} detalle={detalle} etiquetaTipo={infoTipo?.label} onToggle={onToggle} compacto={dias !== 1} />
                       </div>
                     );
                   })}

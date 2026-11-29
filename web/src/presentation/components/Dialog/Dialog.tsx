@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type PointerEvent, type ReactNode } from "react";
 import { Icon } from "../Icon/Icon";
 import "./Dialog.css";
 
@@ -7,39 +7,19 @@ interface Props {
   titulo: string;
   onCerrar: () => void;
   children: ReactNode;
+  compacto?: boolean;
 }
 
-// Contador global: varios diálogos abiertos a la vez comparten un único bloqueo de scroll.
-// Se fija el body en su posición actual para que el fondo no pueda desplazarse de ninguna forma.
-let dialogosAbiertos = 0;
-let scrollGuardado = 0;
-function bloquearScroll(): () => void {
-  dialogosAbiertos += 1;
-  if (dialogosAbiertos === 1) {
-    scrollGuardado = window.scrollY;
-    const body = document.body;
-    body.style.position = "fixed";
-    body.style.top = `-${scrollGuardado}px`;
-    body.style.left = "0";
-    body.style.right = "0";
-    document.documentElement.classList.add("modal-open");
-  }
-  return () => {
-    dialogosAbiertos = Math.max(0, dialogosAbiertos - 1);
-    if (dialogosAbiertos === 0) {
-      const body = document.body;
-      body.style.position = "";
-      body.style.top = "";
-      body.style.left = "";
-      body.style.right = "";
-      document.documentElement.classList.remove("modal-open");
-      window.scrollTo(0, scrollGuardado);
-    }
-  };
+function fueFueraDelDialogo(e: PointerEvent<HTMLDialogElement>, dialog: HTMLDialogElement): boolean {
+  const r = dialog.getBoundingClientRect();
+  return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
 }
 
-export function Dialog({ abierto, titulo, onCerrar, children }: Props) {
+export function Dialog({ abierto, titulo, onCerrar, children, compacto = false }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
+  const pulsadoFueraRef = useRef(false);
+  const tituloId = useId();
+
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -47,18 +27,34 @@ export function Dialog({ abierto, titulo, onCerrar, children }: Props) {
     if (!abierto && d.open) d.close();
   }, [abierto]);
 
-  useEffect(() => {
-    if (!abierto) return;
-    return bloquearScroll();
-  }, [abierto]);
-
   return (
-    <dialog ref={ref} className="dialog" onClose={onCerrar} onClick={(e) => { if (e.target === e.currentTarget) onCerrar(); }}>
+    <dialog
+      ref={ref}
+      className={`dialog${compacto ? " dialog-sm" : ""}`}
+      aria-labelledby={tituloId}
+      onClose={() => {
+        if (ref.current) ref.current.returnValue = "";
+        onCerrar();
+      }}
+      onPointerDown={(e) => {
+        const d = ref.current;
+        pulsadoFueraRef.current = Boolean(d && e.target === d && fueFueraDelDialogo(e, d));
+      }}
+      onPointerUp={(e) => {
+        const d = ref.current;
+        if (pulsadoFueraRef.current && d && e.target === d && fueFueraDelDialogo(e, d)) {
+          onCerrar();
+        }
+        pulsadoFueraRef.current = false;
+      }}
+    >
       {abierto && (
         <div className="dialog-body">
-          <header>
-            <h2 className="cap">{titulo}</h2>
-            <button className="icon-btn" onClick={onCerrar} aria-label="Cerrar"><Icon name="x" /></button>
+          <header className="dialog-header">
+            <h1 id={tituloId} className="dialog-title cap">{titulo}</h1>
+            <button type="button" className="icon-btn dialog-close-btn" onClick={onCerrar} aria-label="Cerrar">
+              <Icon name="x" size={16} />
+            </button>
           </header>
           <div className="dialog-content">{children}</div>
         </div>

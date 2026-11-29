@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { agruparPorDia } from "../../../domain/agenda";
-import type { Asignatura, ISODate, Tarea } from "../../../domain/entities";
+import type { Asignatura, DefinicionFiltro, ISODate, Tarea, TipoTarea } from "../../../domain/entities";
 import { monthCalendarCells, todayISO } from "../../../domain/dates";
 import { TareaPill } from "../TareaPill/TareaPill";
 import "./MonthView.css";
@@ -10,6 +10,7 @@ interface Props {
   month: number;
   tareas: readonly Tarea[];
   asignaturas: ReadonlyMap<string, Asignatura>;
+  mapaTipos: ReadonlyMap<TipoTarea, DefinicionFiltro>;
   onSelectDay: (d: ISODate) => void;
   onToggle: (t: Tarea) => void;
   onDropSubject: (d: ISODate, asignaturaId: string) => void;
@@ -20,11 +21,12 @@ interface Props {
 const SEMANA = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 const MAX_VISIBLE_PILLS = 3;
 
-export function MonthView({ year, month, tareas, asignaturas, onSelectDay, onToggle, onDropSubject, onDropScheduleClass, onMoveTask }: Props) {
+export function MonthView({ year, month, tareas, asignaturas, mapaTipos, onSelectDay, onToggle, onDropSubject, onDropScheduleClass, onMoveTask }: Props) {
   const porDia = useMemo(() => agruparPorDia(tareas), [tareas]);
   const hoy = todayISO();
   const [sobre, setSobre] = useState<ISODate | null>(null);
-  const color = (t: Tarea): string | undefined => (t.asignaturaId ? asignaturas.get(t.asignaturaId)?.color : undefined);
+  const color = (t: Tarea): string | undefined =>
+    (t.asignaturaId ? asignaturas.get(t.asignaturaId)?.color : undefined) ?? mapaTipos.get(t.tipo)?.color;
   const cells = useMemo(() => monthCalendarCells(year, month), [year, month]);
 
   return (
@@ -76,7 +78,7 @@ export function MonthView({ year, month, tareas, asignaturas, onSelectDay, onTog
                       onSelectDay(d);
                     }}
                   >
-                    <TareaPill tarea={t} color={color(t)} detalle={t.hora?.slice(0, 5)} onToggle={onToggle} compacto />
+                    <TareaPill tarea={t} color={color(t)} detalle={t.hora?.slice(0, 5)} etiquetaTipo={mapaTipos.get(t.tipo)?.label} onToggle={onToggle} compacto />
                   </div>
                 ))}
                 {restantes > 0 && (

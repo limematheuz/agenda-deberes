@@ -187,17 +187,14 @@
 .profile-edit-preview small { font-size: 12px; color: var(--g500); }
 .profile-edit-form label { display: grid; gap: 6px; font-size: 12.5px; font-weight: 650; color: var(--g700); }
 .profile-color-picker { display: grid; gap: 7px; font-size: 12.5px; font-weight: 650; color: var(--g700); }
-.profile-color-picker > div { display: flex; gap: 8px; flex-wrap: wrap; }
-.profile-color-picker button { width: 28px; height: 28px; border-radius: 50%; border: 2px solid transparent; transition: transform .14s ease; }
-.profile-color-picker button.selected { border-color: var(--g900); transform: scale(1.1); box-shadow: 0 0 0 2px #fff inset; }
-.profile-edit-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
-.profile-edit-actions .secondary { min-height: 38px; padding: 0 13px; border: 1px solid var(--g200); border-radius: 9px; background: #fff; color: var(--g700); font-size: 13px; font-weight: 700; }
+.profile-edit-actions, .profile-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.profile-edit-actions .secondary, .profile-form-actions .secondary { min-height: 38px; padding: 0 13px; border: 1px solid var(--g200); border-radius: 9px; background: #fff; color: var(--g700); font-size: 13px; font-weight: 700; }
 :root[data-theme="oscuro"] .user-profile-btn { border-color: rgba(255,255,255,.12); background: rgba(255,255,255,.06); color: #f5f5f7; }
 :root[data-theme="oscuro"] .user-profile-btn:hover, :root[data-theme="oscuro"] .user-profile-btn[data-state="open"] { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.2); }
 :root[data-theme="oscuro"] .user-info strong { color: #f5f5f7; }
 :root[data-theme="oscuro"] .user-course-badge { background: rgba(59, 130, 246, 0.22); border-color: rgba(96, 165, 250, 0.4); color: #93c5fd; }
 :root[data-theme="oscuro"] .profile-edit-preview { border-color: rgba(255,255,255,.14); background: #26262a; }
-:root[data-theme="oscuro"] .profile-edit-actions .secondary { border-color: #505057; background: #343438; color: #e5e5ea; }
+:root[data-theme="oscuro"] .profile-edit-actions .secondary, :root[data-theme="oscuro"] .profile-form-actions .secondary { border-color: #505057; background: #343438; color: #e5e5ea; }
 
 /* Nuevo diseño de Secciones y Asignaturas en Sidebar con botones separados y Drag & Drop mejorado */
 .sidebar-quick-creators {

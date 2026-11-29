@@ -649,7 +649,11 @@ export function NotesSection({ notas, onCrearNota, onActualizarNota, onBorrarNot
           </div>
 
           {notasFiltradas.length === 0 ? (
-            <p className="muted">No hay notas que coincidan.</p>
+            <p className="muted">
+              {notas.length === 0
+                ? "No tienes notas todavía. Pulsa «Nueva nota» para empezar."
+                : "No hay notas que coincidan."}
+            </p>
           ) : (
             <div className="notepad-cards-grid">
               {notasFiltradas.map((n) => {

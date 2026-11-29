@@ -1,7 +1,7 @@
 // Reglas puras (sin red ni base de datos). Misma escala que web/src/domain/urgency.ts.
 // 4–7 días: aviso naranja una vez · 2–3 días: rojo diario · hoy/mañana: rojo dos veces · hora exacta: aviso puntual.
 import { diasHasta, parseHoraMinutos } from "./tiempo.ts";
-import type { Candidata, Mensaje, Nivel, Slot, Tarea } from "./types.ts";
+import type { Candidata, CandidatoRecordatorio, Mensaje, Nivel, RecordatorioPendiente, Slot, Tarea } from "./types.ts";
 
 const ORDEN: readonly Nivel[] = ["media", "alta", "critica", "hoy", "vencida"];
 const SLOTS: Record<Nivel, readonly Slot[]> = { media: ["am"], alta: ["am"], critica: ["am", "pm"], hoy: ["am", "pm"], vencida: ["am"] };
@@ -73,6 +73,58 @@ export function resumirPuntual(items: readonly Candidata[]): Mensaje {
     title: `${items.length} tareas próximas`,
     body: items.slice(0, 3).map((i) => `${i.tarea.titulo} (${i.tarea.hora?.slice(0, 5) ?? "hoy"})`).join("\n"),
     tag: "tareas-hora",
+    url: "/",
+  };
+}
+
+/** Recordatorios activos para hoy o atrasados (por hora exacta o en el resumen diario). */
+export function candidatosRecordatorios(
+  recordatorios: readonly RecordatorioPendiente[],
+  hoy: string,
+  slot: Slot,
+  ahoraMin: number,
+): CandidatoRecordatorio[] {
+  const resultado: CandidatoRecordatorio[] = [];
+  for (const r of recordatorios) {
+    if (!r.fechaAviso) continue;
+    const dias = diasHasta(hoy, r.fechaAviso);
+    if (dias > 0) continue;
+
+    if (dias === 0 && r.horaAviso) {
+      const hMin = parseHoraMinutos(r.horaAviso);
+      if (hMin !== null) {
+        const diff = hMin - ahoraMin;
+        if (diff >= -5 && diff <= 30) {
+          resultado.push({ recordatorio: r, dias: 0, clave: `rec-hora:${hoy}:${r.horaAviso}` });
+          continue;
+        }
+      }
+    }
+
+    if (dias === 0 || (dias < 0 && slot === "am")) {
+      resultado.push({ recordatorio: r, dias, clave: `rec:${hoy}:${slot}` });
+    }
+  }
+  return resultado;
+}
+
+export function resumirRecordatorios(items: readonly CandidatoRecordatorio[]): Mensaje {
+  if (items.length === 1) {
+    const { recordatorio: r, dias } = items[0];
+    const detalle = dias === 0
+      ? (r.horaAviso ? `Hoy a las ${r.horaAviso.slice(0, 5)}` : "Recordatorio para hoy")
+      : `Recordatorio (${cuando(dias)})`;
+    return {
+      title: `🔔 ${r.titulo}`,
+      body: detalle,
+      tag: `rec-${r.id}`,
+      url: "/",
+    };
+  }
+  return {
+    title: `🔔 ${items.length} recordatorios pendientes`,
+    body: items.slice(0, 3).map((i) => `${i.recordatorio.titulo} (${cuando(i.dias)})`).join("\n"),
+    tag: "recordatorios",
     url: "/",
   };
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Asignatura } from "../../../domain/entities";
 import { Dialog } from "../Dialog/Dialog";
 import { Icon } from "../Icon/Icon";
@@ -34,9 +34,15 @@ export function SectionsModal({
   const [seccionEditandoId, setSeccionEditandoId] = useState<string | null>(null);
   const [nombreEdit, setNombreEdit] = useState("");
   const [seccionABorrar, setSeccionABorrar] = useState<CategoryItem | null>(null);
+  const abiertoPrevioRef = useRef(false);
 
   useEffect(() => {
-    if (!abierto) return;
+    if (!abierto) {
+      abiertoPrevioRef.current = false;
+      return;
+    }
+    if (abiertoPrevioRef.current) return;
+    abiertoPrevioRef.current = true;
     setNombreNueva("");
     setSeccionABorrar(null);
     if (editarSeccionId) {
@@ -80,8 +86,11 @@ export function SectionsModal({
     setSeccionABorrar(null);
   };
 
+  const nombreGeneral = categorias.find((c) => c.id === "general")?.nombre?.trim() || "General";
+
   return (
-    <Dialog abierto={abierto} titulo="Gestionar secciones" onCerrar={onCerrar}>
+    <>
+      <Dialog abierto={abierto} titulo="Gestionar secciones" onCerrar={onCerrar}>
       <div className="independent-manager">
         <p className="independent-subtitle">
           Las secciones te permiten agrupar categorías en bloques dentro de la barra lateral (ej. Trabajo, Proyectos, Hogar).
@@ -213,27 +222,29 @@ export function SectionsModal({
             })}
           </ul>
         </div>
-
-        {/* Diálogo de confirmación para eliminar sección */}
-        {seccionABorrar && (
-          <div className="friendly-confirm-overlay">
-            <div className="friendly-confirm-card">
-              <h4>¿Eliminar la sección "{seccionABorrar.nombre}"?</h4>
-              <p>
-                Sus categorías no se perderán: se moverán automáticamente a la sección <strong>General</strong>.
-              </p>
-              <div className="friendly-confirm-actions">
-                <button type="button" className="secondary" onClick={() => setSeccionABorrar(null)}>
-                  Cancelar
-                </button>
-                <button type="button" className="primary danger" onClick={confirmarBorrado}>
-                  Sí, eliminar sección
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
-    </Dialog>
+      </Dialog>
+
+      <Dialog
+        abierto={Boolean(abierto && seccionABorrar)}
+        titulo={`¿Eliminar la sección "${seccionABorrar?.nombre ?? ""}"?`}
+        onCerrar={() => setSeccionABorrar(null)}
+        compacto
+      >
+        <div className="alert-dialog-body">
+          <p>
+            Sus categorías no se perderán: se moverán automáticamente a la sección <strong>{nombreGeneral}</strong>.
+          </p>
+          <div className="alert-dialog-actions">
+            <button type="button" className="secondary" autoFocus onClick={() => setSeccionABorrar(null)}>
+              Cancelar
+            </button>
+            <button type="button" className="primary danger" onClick={confirmarBorrado}>
+              Sí, eliminar sección
+            </button>
+          </div>
+        </div>
+      </Dialog>
+    </>
   );
 }

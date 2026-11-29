@@ -31,7 +31,9 @@ interface Props {
     tab?: "asignaturas" | "secciones";
     seccionId?: string;
     editarAsignaturaId?: string | null;
+    borrarAsignaturaId?: string | null;
     editarSeccionId?: string | null;
+    vista?: "crear" | "lista";
   }) => void;
   onSalir: () => void;
   seccion: SeccionApp;
@@ -292,7 +294,7 @@ export function Sidebar({
                   <Icon name="menu" size={16} />Nueva sección
                 </DropdownMenu.Item>
                 <DropdownMenu.Separator />
-                <DropdownMenu.Item onSelect={() => onAbrirGestor({ tab: "asignaturas" })}>
+                <DropdownMenu.Item onSelect={() => onAbrirGestor({ tab: "asignaturas", vista: "lista" })}>
                   <Icon name="sliders" size={16} />Gestionar todo
                 </DropdownMenu.Item>
               </DropdownMenu.Content>
@@ -493,22 +495,22 @@ export function Sidebar({
         </form>
       </Dialog>
 
-      <Dialog abierto={Boolean(categoriaParaBorrar)} titulo="Eliminar sección" onCerrar={() => setCategoriaABorrar(null)}>
-        <div className="category-delete-dialog">
-          <p>Vas a eliminar <strong>{categoriaParaBorrar?.nombre}</strong>. Las categorías de esta sección pasarán a General.</p>
-          <div>
-            <button className="secondary" onClick={() => setCategoriaABorrar(null)}>Cancelar</button>
-            <button className="danger" onClick={() => { if (categoriaParaBorrar) onBorrarCategoria(categoriaParaBorrar.id); setCategoriaABorrar(null); }}>Eliminar sección</button>
+      <Dialog abierto={Boolean(categoriaParaBorrar)} titulo="Eliminar sección" onCerrar={() => setCategoriaABorrar(null)} compacto>
+        <div className="alert-dialog-body">
+          <p>Vas a eliminar <strong>{categoriaParaBorrar?.nombre}</strong>. Las categorías de esta sección pasarán a <strong>{categorias.find((c) => c.id === "general")?.nombre ?? "General"}</strong>.</p>
+          <div className="alert-dialog-actions">
+            <button type="button" className="secondary" autoFocus onClick={() => setCategoriaABorrar(null)}>Cancelar</button>
+            <button type="button" className="primary danger" onClick={() => { if (categoriaParaBorrar) onBorrarCategoria(categoriaParaBorrar.id); setCategoriaABorrar(null); }}>Eliminar sección</button>
           </div>
         </div>
       </Dialog>
 
-      <Dialog abierto={Boolean(asignaturaABorrar)} titulo="Eliminar categoría" onCerrar={() => setAsignaturaABorrar(null)}>
-        <div className="category-delete-dialog">
+      <Dialog abierto={Boolean(asignaturaABorrar)} titulo="Eliminar categoría" onCerrar={() => setAsignaturaABorrar(null)} compacto>
+        <div className="alert-dialog-body">
           <p>¿Seguro que quieres eliminar <strong>{asignaturaABorrar?.nombre}</strong>? Las tareas existentes se conservarán sin categoría.</p>
-          <div>
-            <button className="secondary" onClick={() => setAsignaturaABorrar(null)}>Cancelar</button>
-            <button className="danger" onClick={() => { if (asignaturaABorrar && onRemoveAsignatura) void onRemoveAsignatura(asignaturaABorrar.id); setAsignaturaABorrar(null); }}>Eliminar categoría</button>
+          <div className="alert-dialog-actions">
+            <button type="button" className="secondary" autoFocus onClick={() => setAsignaturaABorrar(null)}>Cancelar</button>
+            <button type="button" className="primary danger" onClick={() => { if (asignaturaABorrar && onRemoveAsignatura) void onRemoveAsignatura(asignaturaABorrar.id); setAsignaturaABorrar(null); }}>Eliminar categoría</button>
           </div>
         </div>
       </Dialog>

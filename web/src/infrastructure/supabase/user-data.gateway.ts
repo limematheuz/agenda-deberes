@@ -6,6 +6,14 @@ const LOCAL_CACHE_PREFIX = "agenda-cloud-state-cache";
 let acumulado: AgendaCloudState = {};
 let timer: number | null = null;
 let currentUserId: string | null = null;
+let tablaPreferenciasDisponible: boolean | null = null;
+
+function esTablaNoEncontrada(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  if (error.code === "PGRST205" || error.code === "42P01") return true;
+  const msg = (error.message ?? "").toLowerCase();
+  return msg.includes("schema cache") || msg.includes("does not exist") || msg.includes("could not find the table");
+}
 
 function cacheKeyFor(userId: string | null): string {
   return userId ? `${LOCAL_CACHE_PREFIX}-${userId}` : LOCAL_CACHE_PREFIX;
@@ -61,28 +69,35 @@ async function sincronizarEnSupabase(estado: AgendaCloudState): Promise<boolean>
     const payload: AgendaCloudState = { ...estado, updatedAt: ahora };
     let guardadoEnNube = false;
 
-    // 1. Intentar guardar en la tabla dedicada public.agenda_preferencias (migración 0007)
+    // 1. Intentar guardar en la tabla dedicada public.agenda_preferencias (migración 0007) si existe
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const clientAny = supabase as any;
-    try {
-      const { error } = await clientAny.from("agenda_preferencias").upsert(
-        {
-          user_id: user.id,
-          perfil: payload.perfil ?? {},
-          categorias: payload.categorias ?? [],
-          categoria_mapa: payload.categoriaPorAsignatura ?? {},
-          clases_semanales: payload.clasesSemanales ?? [],
-          mostrar_clases: payload.mostrarClasesEnCalendario ?? true,
-          recordatorios: payload.recordatorios ?? [],
-          notas_bloc: payload.notasBloc ?? [],
-          colores_bloc: payload.coloresBloc ?? [],
-          updated_at: ahora,
-        },
-        { onConflict: "user_id" },
-      );
-      if (!error) guardadoEnNube = true;
-    } catch {
-      // Si la migración 0007 aún no se ejecutó, el respaldo en user_metadata garantiza persistencia en BBDD
+    if (tablaPreferenciasDisponible !== false) {
+      try {
+        const { error } = await clientAny.from("agenda_preferencias").upsert(
+          {
+            user_id: user.id,
+            perfil: payload.perfil ?? {},
+            categorias: payload.categorias ?? [],
+            categoria_mapa: payload.categoriaPorAsignatura ?? {},
+            clases_semanales: payload.clasesSemanales ?? [],
+            mostrar_clases: payload.mostrarClasesEnCalendario ?? true,
+            recordatorios: payload.recordatorios ?? [],
+            notas_bloc: payload.notasBloc ?? [],
+            colores_bloc: payload.coloresBloc ?? [],
+            updated_at: ahora,
+          },
+          { onConflict: "user_id" },
+        );
+        if (!error) {
+          tablaPreferenciasDisponible = true;
+          guardadoEnNube = true;
+        } else if (esTablaNoEncontrada(error)) {
+          tablaPreferenciasDisponible = false;
+        }
+      } catch {
+        // Si la migración 0007 aún no se ejecutó, el respaldo en user_metadata garantiza persistencia en BBDD
+      }
     }
 
     // 2. Guardar también en auth.users (user_metadata en PostgreSQL de Supabase)
@@ -144,26 +159,31 @@ export const supabaseUserDataGateway: UserDataGateway = {
       ensureActiveUserScope(user.id);
 
       let desdeTabla: AgendaCloudState | null = null;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const clientAny = supabase as any;
-      const { data: fila, error } = await clientAny
-        .from("agenda_preferencias")
-        .select("*")
-        .eq("user_id", user.id)
-        .maybeSingle();
+      if (tablaPreferenciasDisponible !== false) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const clientAny = supabase as any;
+        const { data: fila, error } = await clientAny
+          .from("agenda_preferencias")
+          .select("*")
+          .eq("user_id", user.id)
+          .maybeSingle();
 
-      if (!error && fila) {
-        desdeTabla = {
-          perfil: fila.perfil,
-          categorias: fila.categorias,
-          categoriaPorAsignatura: fila.categoria_mapa,
-          clasesSemanales: fila.clases_semanales,
-          mostrarClasesEnCalendario: fila.mostrar_clases,
-          recordatorios: fila.recordatorios,
-          notasBloc: fila.notas_bloc,
-          coloresBloc: fila.colores_bloc,
-          updatedAt: fila.updated_at,
-        };
+        if (!error && fila) {
+          tablaPreferenciasDisponible = true;
+          desdeTabla = {
+            perfil: fila.perfil,
+            categorias: fila.categorias,
+            categoriaPorAsignatura: fila.categoria_mapa,
+            clasesSemanales: fila.clases_semanales,
+            mostrarClasesEnCalendario: fila.mostrar_clases,
+            recordatorios: fila.recordatorios,
+            notasBloc: fila.notas_bloc,
+            coloresBloc: fila.colores_bloc,
+            updatedAt: fila.updated_at,
+          };
+        } else if (esTablaNoEncontrada(error)) {
+          tablaPreferenciasDisponible = false;
+        }
       }
 
       const metaSync = (user.user_metadata?.agenda_cloud_sync ?? null) as AgendaCloudState | null;
@@ -172,7 +192,7 @@ export const supabaseUserDataGateway: UserDataGateway = {
       if (desdeTabla && metaSync) {
         const tTabla = desdeTabla.updatedAt ? Date.parse(desdeTabla.updatedAt) : 0;
         const tMeta = metaSync.updatedAt ? Date.parse(metaSync.updatedAt) : 0;
-        remoto = tMeta > tTabla ? metaSync : desdeTabla;
+        remoto = tMeta >= tTabla ? { ...desdeTabla, ...metaSync } : { ...metaSync, ...desdeTabla };
       }
 
       // Si hay cambios locales pendientes de subir para ESTE usuario, priorizar lo local sobre el remoto antiguo

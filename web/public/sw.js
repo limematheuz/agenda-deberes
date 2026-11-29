@@ -178,3 +178,14 @@ self.addEventListener("notificationclick", (event) => {
     }),
   );
 });
+
+// Si el navegador rota la suscripción push en segundo plano, intenta renovarla automáticamente.
+self.addEventListener("pushsubscriptionchange", (event) => {
+  const key = event.oldSubscription?.options?.applicationServerKey;
+  if (!key) return;
+  event.waitUntil(
+    self.registration.pushManager
+      .subscribe({ userVisibleOnly: true, applicationServerKey: key })
+      .catch(() => undefined),
+  );
+});

@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
-import { addDays, formatLong, todayISO } from "../../domain/dates";
-import { type ClaseSemanal, type ISODate, type NotaBloc, type Recordatorio } from "../../domain/entities";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { formatLong, todayISO } from "../../domain/dates";
+import { tipoLabel, type ClaseSemanal, type ISODate, type NotaBloc, type Recordatorio } from "../../domain/entities";
+import type { AgendaCloudState } from "../../domain/ports";
 import { describeDays } from "../../domain/urgency";
 import { CalendarHeader } from "../components/CalendarHeader/CalendarHeader";
 import { DayPanel } from "../components/DayPanel/DayPanel";
@@ -23,8 +25,8 @@ import { usePush } from "../hooks/usePush";
 import { useSyncStatus } from "../hooks/useSyncStatus";
 import { useTareas } from "../hooks/useTareas";
 import { evaluarYNotificarPendientes, mostrarNotificacionDispositivo } from "../../infrastructure/push/local-notifier";
-import { dispararPushInmediato } from "../../infrastructure/push/web-push.gateway";
-import { useTaskFilters } from "../hooks/useTaskFilters";
+import { dispararPushInmediato, probarPushRemoto } from "../../infrastructure/push/web-push.gateway";
+import { leerPreferenciasFiltrosLocal, tieneFiltrosPersonalizadosLocal, useTaskFilters } from "../hooks/useTaskFilters";
 import { useUrgencyBadge } from "../hooks/useUrgencyBadge";
 import { useServices } from "../ServicesContext";
 import "./CalendarPage.css";
@@ -38,54 +40,18 @@ const SCHEDULE_SHOW_KEY = "agenda-mostrar-clases-calendario";
 const REMINDERS_KEY = "agenda-recordatorios-lista";
 const NOTEPAD_KEY = "agenda-bloc-notas";
 const DEFAULT_CATEGORIES: SubjectCategory[] = [{ id: "general", nombre: "General", abierta: true }];
+const DEMO_SEED_IDS = new Set(["rec-demo-1", "rec-demo-2", "nota-demo-1"]);
 
-const DEFAULT_REMINDERS: Recordatorio[] = [
-  {
-    id: "rec-demo-1",
-    titulo: "Preparar material para la reunión semanal",
-    nota: "Revisar carpeta compartida: https://drive.google.com",
-    items: [
-      { id: "rc-1", texto: "Exportar presentación en PDF", hecho: true },
-      { id: "rc-2", texto: "Compartir enlace con el equipo", hecho: false },
-      { id: "rc-3", texto: "Confirmar orden del día", hecho: false },
-    ],
-    fechaAviso: todayISO(),
-    horaAviso: "18:00",
-    hecho: false,
-    creadoEn: todayISO(),
-  },
-  {
-    id: "rec-demo-2",
-    titulo: "Renovar abono de transporte",
-    nota: "",
-    items: [
-      { id: "rc-4", texto: "Revisar fecha de vencimiento", hecho: false },
-      { id: "rc-5", texto: "Descargar justificante de pago", hecho: false },
-    ],
-    fechaAviso: addDays(todayISO(), 2),
-    horaAviso: "10:00",
-    hecho: false,
-    creadoEn: todayISO(),
-  },
-];
+const limpiarRecordatoriosDemo = (lista: readonly Recordatorio[]): Recordatorio[] =>
+  lista.filter((r) => Boolean(r?.id) && !DEMO_SEED_IDS.has(r.id));
 
-const DEFAULT_NOTES: NotaBloc[] = [
-  {
-    id: "nota-demo-1",
-    titulo: "Notas rápidas de la semana",
-    contenido: "Puntos para revisar el jueves:\n• Prioridades del próximo sprint\n• Fechas clave del mes",
-    items: [
-      { id: "nc-1", texto: "Actualizar hoja de ruta", hecho: true },
-      { id: "nc-2", texto: "Revisar pendientes del proyecto", hecho: false },
-    ],
-    color: "#eab308",
-    actualizadoEn: todayISO(),
-  },
-];
+const limpiarNotasDemo = (lista: readonly NotaBloc[]): NotaBloc[] =>
+  lista.filter((n) => Boolean(n?.id) && !DEMO_SEED_IDS.has(n.id));
 
 export function CalendarPage() {
   const { auth, userData } = useServices();
   const [cloudCargado, setCloudCargado] = useState(false);
+  const cloudListoPrevioRef = useRef(false);
   const tareasApi = useTareas();
   const asigApi = useAsignaturas();
   const push = usePush();
@@ -114,10 +80,14 @@ export function CalendarPage() {
           ? `${syncState.pendingCount} pendientes · Toca para sincronizar`
           : "Sincronizado automáticamente";
   const mapa = useMemo(() => new Map(asigApi.asignaturas.map((a) => [a.id, a] as const)), [asigApi.asignaturas]);
-  const filtros = useTaskFilters(tareasApi.tareas, mapa);
+  const filtros = useTaskFilters(tareasApi.tareas, mapa, (prefs) => {
+    void userData.save({ filtrosTarea: prefs });
+  });
   const [dia, setDia] = useState<ISODate | null>(null);
   const [modalCategorias, setModalCategorias] = useState(false);
   const [categoriaEditarId, setCategoriaEditarId] = useState<string | null>(null);
+  const [categoriaBorrarId, setCategoriaBorrarId] = useState<string | null>(null);
+  const [vistaCategorias, setVistaCategorias] = useState<"crear" | "lista">("crear");
   const [seccionInicialCat, setSeccionInicialCat] = useState<string>("general");
 
   const [modalSecciones, setModalSecciones] = useState(false);
@@ -132,13 +102,17 @@ export function CalendarPage() {
     tab?: "asignaturas" | "secciones";
     seccionId?: string;
     editarAsignaturaId?: string | null;
+    borrarAsignaturaId?: string | null;
     editarSeccionId?: string | null;
+    vista?: "crear" | "lista";
   }): void => {
     if (opciones?.tab === "secciones") {
       setSeccionEditarId(opciones.editarSeccionId ?? null);
       setModalSecciones(true);
     } else {
       setCategoriaEditarId(opciones?.editarAsignaturaId ?? null);
+      setCategoriaBorrarId(opciones?.borrarAsignaturaId ?? null);
+      setVistaCategorias(opciones?.vista ?? "crear");
       setSeccionInicialCat(opciones?.seccionId ?? "general");
       setModalCategorias(true);
     }
@@ -190,8 +164,8 @@ export function CalendarPage() {
   }, [auth]);
   useEffect(() => {
     localStorage.setItem(PROFILE_KEY, JSON.stringify(perfil));
-    if (cloudCargado) void userData.save({ perfil });
-  }, [perfil, cloudCargado, userData]);
+    if (cloudListoPrevioRef.current) void userData.save({ perfil });
+  }, [perfil, userData]);
   const [horarioInicializado, setHorarioInicializado] = useState<boolean>(() => localStorage.getItem(SCHEDULE_KEY) !== null);
   const [clasesSemanales, setClasesSemanales] = useState<ClaseSemanal[]>(() => {
     try { return JSON.parse(localStorage.getItem(SCHEDULE_KEY) ?? "[]") as ClaseSemanal[]; } catch { return []; }
@@ -202,15 +176,15 @@ export function CalendarPage() {
   useEffect(() => {
     if (horarioInicializado) {
       localStorage.setItem(SCHEDULE_KEY, JSON.stringify(clasesSemanales));
-      if (cloudCargado) void userData.save({ clasesSemanales });
+      if (cloudListoPrevioRef.current) void userData.save({ clasesSemanales });
     }
-  }, [clasesSemanales, horarioInicializado, cloudCargado, userData]);
+  }, [clasesSemanales, horarioInicializado, userData]);
   useEffect(() => {
     localStorage.setItem(SCHEDULE_SHOW_KEY, String(mostrarClasesEnCalendario));
-    if (cloudCargado) void userData.save({ mostrarClasesEnCalendario });
-  }, [mostrarClasesEnCalendario, cloudCargado, userData]);
+    if (cloudListoPrevioRef.current) void userData.save({ mostrarClasesEnCalendario });
+  }, [mostrarClasesEnCalendario, userData]);
   useEffect(() => {
-    if (!horarioInicializado && asigApi.asignaturas.length > 0) {
+    if (cloudCargado && !horarioInicializado && asigApi.asignaturas.length > 0) {
       const a0 = asigApi.asignaturas[0];
       const a1 = asigApi.asignaturas[1] ?? a0;
       const a2 = asigApi.asignaturas[2] ?? a0;
@@ -225,7 +199,7 @@ export function CalendarPage() {
       ]);
       setHorarioInicializado(true);
     }
-  }, [asigApi.asignaturas, horarioInicializado]);
+  }, [asigApi.asignaturas, horarioInicializado, cloudCargado]);
   const guardarClaseSemanal = (datos: Omit<ClaseSemanal, "id">, idEditar?: string): void => {
     setHorarioInicializado(true);
     if (idEditar) {
@@ -245,24 +219,29 @@ export function CalendarPage() {
   const [recordatorios, setRecordatorios] = useState<Recordatorio[]>(() => {
     try {
       const raw = localStorage.getItem(REMINDERS_KEY);
-      return raw !== null ? (JSON.parse(raw) as Recordatorio[]) : DEFAULT_REMINDERS;
+      if (raw === null) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? limpiarRecordatoriosDemo(parsed as Recordatorio[]) : [];
     } catch {
-      return DEFAULT_REMINDERS;
+      return [];
     }
   });
   const [notasBloc, setNotasBloc] = useState<NotaBloc[]>(() => {
     try {
       const raw = localStorage.getItem(NOTEPAD_KEY);
-      const parsed = raw !== null ? (JSON.parse(raw) as NotaBloc[]) : DEFAULT_NOTES;
-      return parsed.length > 0 ? parsed : DEFAULT_NOTES;
+      if (raw === null) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? limpiarNotasDemo(parsed as NotaBloc[]) : [];
     } catch {
-      return DEFAULT_NOTES;
+      return [];
     }
   });
   useEffect(() => {
     let cancelado = false;
     void Promise.all([auth.obtenerEmail(), userData.load()]).then(([emailSesion, remoto]) => {
       if (cancelado) return;
+      const migracionNube: Partial<AgendaCloudState> = {};
+
       if (remoto) {
         if (remoto.perfil) {
           const emailRemoto = remoto.perfil.email?.trim().toLowerCase() ?? "";
@@ -294,27 +273,49 @@ export function CalendarPage() {
             nombre: actual.nombre.trim() || emailSesion,
           }));
         }
-        if (remoto.categorias && remoto.categorias.length > 0) setCategorias(remoto.categorias);
+        if (Array.isArray(remoto.categorias) && remoto.categorias.length > 0) setCategorias(remoto.categorias);
         if (remoto.categoriaPorAsignatura) setCategoriaPorAsignatura(remoto.categoriaPorAsignatura);
-        if (remoto.clasesSemanales && remoto.clasesSemanales.length > 0) {
+        if (Array.isArray(remoto.clasesSemanales)) {
           setClasesSemanales(remoto.clasesSemanales);
           setHorarioInicializado(true);
         }
         if (typeof remoto.mostrarClasesEnCalendario === "boolean") {
           setMostrarClasesEnCalendario(remoto.mostrarClasesEnCalendario);
         }
-        if (remoto.recordatorios && remoto.recordatorios.length > 0) {
-          setRecordatorios(remoto.recordatorios);
+        if (Array.isArray(remoto.recordatorios)) {
+          const limpios = limpiarRecordatoriosDemo(remoto.recordatorios);
+          setRecordatorios(limpios);
+          if (limpios.length !== remoto.recordatorios.length) {
+            migracionNube.recordatorios = limpios;
+          }
         }
-        if (remoto.notasBloc && remoto.notasBloc.length > 0) {
-          setNotasBloc(remoto.notasBloc);
+        if (Array.isArray(remoto.notasBloc)) {
+          const limpias = limpiarNotasDemo(remoto.notasBloc);
+          setNotasBloc(limpias);
+          if (limpias.length !== remoto.notasBloc.length) {
+            migracionNube.notasBloc = limpias;
+          }
         }
-      } else if (emailSesion) {
-        setPerfil((actual) => ({
-          ...actual,
-          email: emailSesion,
-          nombre: actual.nombre.trim() || emailSesion,
-        }));
+        if (remoto.filtrosTarea) {
+          filtros.hidratarPreferencias(remoto.filtrosTarea);
+        } else if (tieneFiltrosPersonalizadosLocal()) {
+          migracionNube.filtrosTarea = leerPreferenciasFiltrosLocal();
+        }
+      } else {
+        if (emailSesion) {
+          setPerfil((actual) => ({
+            ...actual,
+            email: emailSesion,
+            nombre: actual.nombre.trim() || emailSesion,
+          }));
+        }
+        if (tieneFiltrosPersonalizadosLocal()) {
+          migracionNube.filtrosTarea = leerPreferenciasFiltrosLocal();
+        }
+      }
+
+      if (Object.keys(migracionNube).length > 0) {
+        void userData.save(migracionNube);
       }
       setCloudCargado(true);
     });
@@ -323,12 +324,12 @@ export function CalendarPage() {
 
   useEffect(() => {
     localStorage.setItem(REMINDERS_KEY, JSON.stringify(recordatorios));
-    if (cloudCargado) void userData.save({ recordatorios });
-  }, [recordatorios, cloudCargado, userData]);
+    if (cloudListoPrevioRef.current) void userData.save({ recordatorios });
+  }, [recordatorios, userData]);
   useEffect(() => {
     localStorage.setItem(NOTEPAD_KEY, JSON.stringify(notasBloc));
-    if (cloudCargado) void userData.save({ notasBloc });
-  }, [notasBloc, cloudCargado, userData]);
+    if (cloudListoPrevioRef.current) void userData.save({ notasBloc });
+  }, [notasBloc, userData]);
 
   const crearRecordatorio = (nuevo: Omit<Recordatorio, "id" | "creadoEn" | "hecho">): void => {
     setRecordatorios((actual) => [
@@ -336,9 +337,13 @@ export function CalendarPage() {
       ...actual,
     ]);
     setToast({ mensaje: "Recordatorio guardado.", tipo: "exito" });
+    window.setTimeout(() => void dispararPushInmediato(), 1200);
   };
   const actualizarRecordatorio = (id: string, cambios: Partial<Omit<Recordatorio, "id" | "creadoEn">>): void => {
     setRecordatorios((actual) => actual.map((r) => r.id === id ? { ...r, ...cambios } : r));
+    if (cambios.fechaAviso !== undefined || cambios.horaAviso !== undefined || cambios.hecho === false) {
+      window.setTimeout(() => void dispararPushInmediato(), 1200);
+    }
   };
   const borrarRecordatorio = (id: string): void => {
     setRecordatorios((actual) => actual.filter((r) => r.id !== id));
@@ -362,12 +367,17 @@ export function CalendarPage() {
   useEffect(() => { document.documentElement.dataset.theme = tema; localStorage.setItem("agenda-tema", tema); }, [tema]);
   useEffect(() => {
     localStorage.setItem(CATEGORY_KEY, JSON.stringify(categorias));
-    if (cloudCargado) void userData.save({ categorias });
-  }, [categorias, cloudCargado, userData]);
+    if (cloudListoPrevioRef.current) void userData.save({ categorias });
+  }, [categorias, userData]);
   useEffect(() => {
     localStorage.setItem(CATEGORY_ASSIGNMENTS_KEY, JSON.stringify(categoriaPorAsignatura));
-    if (cloudCargado) void userData.save({ categoriaPorAsignatura });
-  }, [categoriaPorAsignatura, cloudCargado, userData]);
+    if (cloudListoPrevioRef.current) void userData.save({ categoriaPorAsignatura });
+  }, [categoriaPorAsignatura, userData]);
+  useEffect(() => {
+    if (cloudCargado) {
+      cloudListoPrevioRef.current = true;
+    }
+  }, [cloudCargado]);
 
   useUrgencyBadge(tareasApi.tareas);
 
@@ -435,16 +445,25 @@ export function CalendarPage() {
   };
 
   const probarAvisoDispositivo = async (): Promise<void> => {
-    const ok = await mostrarNotificacionDispositivo(
-      "CalendarAppio · Prueba de aviso",
-      "Las notificaciones del dispositivo están funcionando correctamente.",
+    const remoto = await probarPushRemoto();
+    if (remoto.ok) {
+      setToast({
+        mensaje: remoto.detalle,
+        tipo: "exito",
+      });
+      return;
+    }
+
+    const okLocal = await mostrarNotificacionDispositivo(
+      "CalendarAppio · Aviso local",
+      "El aviso local funciona, pero el push en segundo plano requiere desplegar la función de Supabase.",
       "calendarappio-test",
     );
     setToast({
-      mensaje: ok
-        ? "Notificación enviada al dispositivo."
-        : "No se pudo mostrar el aviso. Revisa los permisos del sistema (macOS / Android).",
-      tipo: ok ? "exito" : "error",
+      mensaje: okLocal
+        ? `Aviso local enviado. Push en segundo plano: ${remoto.detalle}`
+        : remoto.detalle,
+      tipo: "error",
     });
   };
   const abrirDia = (fecha: ISODate, asignaturaId: string | null = null): void => { setAsignaturaInicial(asignaturaId); setDia(fecha); };
@@ -453,9 +472,14 @@ export function CalendarPage() {
     if (!tarea) return;
     void tareasApi.update(id, { titulo: tarea.titulo, descripcion: tarea.descripcion, tipo: tarea.tipo, asignaturaId: tarea.asignaturaId, fecha, hora: hora === undefined ? tarea.hora : hora });
   };
+  const tipoCreacionActiva =
+    filtros.tipo !== "todos" && filtros.mapaTipos.has(filtros.tipo)
+      ? filtros.tipo
+      : (filtros.tiposVisibles[0]?.value ?? "ejercicio");
+
   const crearDesdeAsignatura = (fecha: ISODate, asignaturaId: string, hora: string | null = null): void => {
     const asignatura = mapa.get(asignaturaId);
-    void tareasApi.add({ titulo: `Tarea de ${asignatura?.nombre ?? "categoría"}`, tipo: "otro", fecha, hora, asignaturaId });
+    void tareasApi.add({ titulo: `Tarea de ${asignatura?.nombre ?? "categoría"}`, tipo: tipoCreacionActiva, fecha, hora, asignaturaId });
     setToast({ mensaje: `Tarea creada${hora ? ` a las ${hora}` : ""}. Puedes editarla al pulsarla.`, tipo: "exito" });
   };
   const crearDesdeBloqueHorario = (fecha: ISODate, claseId: string, hora?: string | null): void => {
@@ -466,12 +490,35 @@ export function CalendarPage() {
     void tareasApi.add({
       titulo: nombre,
       descripcion: clase.aula ? `Ubicación: ${clase.aula}` : null,
-      tipo: "otro",
+      tipo: tipoCreacionActiva,
       fecha,
       hora: hora || clase.horaInicio,
       asignaturaId: clase.asignaturaId || null,
     });
     setToast({ mensaje: `Bloque "${nombre}" añadido al calendario.`, tipo: "exito" });
+  };
+  const reordenarAsignaturas = (origen: string, destino: string): void => {
+    if (origen === destino) return;
+    const ids = asigApi.asignaturas.map((a) => a.id);
+    const idxOrigen = ids.indexOf(origen);
+    const idxDestino = ids.indexOf(destino);
+    if (idxOrigen === -1 || idxDestino === -1) return;
+    const copia = [...ids];
+    const [movida] = copia.splice(idxOrigen, 1);
+    copia.splice(idxDestino, 0, movida);
+    void asigApi.reorder(copia);
+  };
+  const reordenarCategorias = (origen: string, destino: string): void => {
+    if (origen === destino) return;
+    setCategorias((actual) => {
+      const idxOrigen = actual.findIndex((c) => c.id === origen);
+      const idxDestino = actual.findIndex((c) => c.id === destino);
+      if (idxOrigen === -1 || idxDestino === -1) return actual;
+      const copia = [...actual];
+      const [movida] = copia.splice(idxOrigen, 1);
+      copia.splice(idxDestino, 0, movida);
+      return copia;
+    });
   };
   const crearCategoriaRapida = (nombre: string): string => {
     const id = `categoria-${Date.now()}`;
@@ -492,6 +539,7 @@ export function CalendarPage() {
   const fechaHoyFormateada = new Intl.DateTimeFormat("es-ES", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
 
   const tareasPendientes = tareasApi.tareas.filter((t) => !t.hecha);
+  const tareasPendientesFiltradas = filtros.visibles.filter((t) => !t.hecha);
   const tareasHoy = tareasPendientes.filter((t) => t.fecha === hoyISO);
   const recordatoriosActivos = recordatorios.filter((r) => !r.hecho);
   const clasesHoy = clasesSemanales
@@ -567,11 +615,7 @@ export function CalendarPage() {
         notasCount={notasBloc.length}
         contraida={barraContraida}
         onAlternar={() => setBarraContraida((v) => !v)}
-        onReorder={(origen, destino) => {
-          const ids = asigApi.asignaturas.map((a) => a.id).filter((id) => id !== origen);
-          ids.splice(ids.indexOf(destino), 0, origen);
-          void asigApi.reorder(ids);
-        }}
+        onReorder={reordenarAsignaturas}
         categorias={categorias}
         categoriaPorAsignatura={categoriaPorAsignatura}
         onAsignarCategoria={(asignaturaId, categoriaId) =>
@@ -582,17 +626,7 @@ export function CalendarPage() {
             actual.map((categoria) => (categoria.id === id ? { ...categoria, abierta: !categoria.abierta } : categoria))
           )
         }
-        onReorderCategorias={(origen, destino) =>
-          setCategorias((actual) => {
-            const orden = actual.filter((categoria) => categoria.id !== origen);
-            orden.splice(
-              orden.findIndex((categoria) => categoria.id === destino),
-              0,
-              actual.find((categoria) => categoria.id === origen)!
-            );
-            return orden;
-          })
-        }
+        onReorderCategorias={reordenarCategorias}
         onBorrarCategoria={borrarCategoria}
         onRemoveAsignatura={asigApi.remove}
         perfil={perfil}
@@ -657,6 +691,7 @@ export function CalendarPage() {
             <NotificationPanel
               tareas={tareasApi.tareas}
               recordatorios={recordatorios}
+              mapaTipos={filtros.mapaTipos}
               estado={push.estado}
               onActivate={() => void solicitarPermisoAvisos()}
               onTest={() => void probarAvisoDispositivo()}
@@ -745,16 +780,48 @@ export function CalendarPage() {
                 <div className="overview-panel-head">
                   <div>
                     <h2>Próximas tareas</h2>
-                    <span className="overview-subtitle">{tareasPendientes.length} pendientes en tu agenda</span>
+                    <span className="overview-subtitle">
+                      {filtros.tipo === "todos" && !filtros.texto.trim()
+                        ? `${tareasPendientes.length} pendientes en tu agenda`
+                        : `${tareasPendientesFiltradas.length} de ${tareasPendientes.length} pendientes`}
+                    </span>
                   </div>
                   <button type="button" className="overview-link-btn" onClick={() => setSeccion("calendario")}>
                     Ver calendario →
                   </button>
                 </div>
 
+                <div className="overview-filter-bar" role="tablist" aria-label="Filtrar próximas tareas">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={filtros.tipo === "todos"}
+                    className={`overview-filter-chip${filtros.tipo === "todos" ? " on" : ""}`}
+                    onClick={() => filtros.setTipo("todos")}
+                  >
+                    Todos
+                  </button>
+                  {filtros.tiposVisibles.map((tf) => (
+                    <button
+                      key={tf.value}
+                      type="button"
+                      role="tab"
+                      aria-selected={filtros.tipo === tf.value}
+                      className={`overview-filter-chip${filtros.tipo === tf.value ? " on" : ""}`}
+                      onClick={() => filtros.setTipo(tf.value)}
+                    >
+                      <i style={{ background: tf.color }} />
+                      <span>{tf.label}</span>
+                    </button>
+                  ))}
+                </div>
+
                 <div className="overview-task-list">
-                  {tareasPendientes.slice(0, 6).map((t) => {
+                  {tareasPendientesFiltradas.slice(0, 6).map((t) => {
                     const cat = t.asignaturaId ? mapa.get(t.asignaturaId) : null;
+                    const infoTipo = filtros.mapaTipos.get(t.tipo);
+                    const etiquetaTipo = infoTipo?.label ?? tipoLabel(t.tipo);
+                    const colorTipo = infoTipo?.color ?? "#0a84ff";
                     const esHoy = t.fecha === hoyISO;
                     return (
                       <article key={t.id} className={`overview-task-item${esHoy ? " is-today" : ""}`}>
@@ -770,7 +837,12 @@ export function CalendarPage() {
                         <div className="overview-task-body" onClick={() => { cal.setAncla(t.fecha); abrirDia(t.fecha); }}>
                           <div className="overview-task-title-row">
                             <strong>{t.titulo}</strong>
-                            {cat && <span className="overview-cat-pill" style={{ "--cat-c": cat.color } as CSSProperties}>{cat.nombre}</span>}
+                            <div className="overview-task-badges">
+                              <span className="overview-type-pill" style={{ "--tag-c": colorTipo } as CSSProperties}>
+                                {etiquetaTipo}
+                              </span>
+                              {cat && <span className="overview-cat-pill" style={{ "--cat-c": cat.color } as CSSProperties}>{cat.nombre}</span>}
+                            </div>
                           </div>
                           <div className="overview-task-meta">
                             <span className={`overview-date-pill${esHoy ? " today" : ""}`}>
@@ -782,9 +854,13 @@ export function CalendarPage() {
                       </article>
                     );
                   })}
-                  {tareasPendientes.length === 0 && (
+                  {tareasPendientesFiltradas.length === 0 && (
                     <div className="overview-empty">
-                      <p>¡Todo al día! No tienes tareas pendientes.</p>
+                      <p>
+                        {tareasPendientes.length === 0
+                          ? "¡Todo al día! No tienes tareas pendientes."
+                          : "No hay tareas pendientes con este filtro."}
+                      </p>
                       <button type="button" className="primary" onClick={() => abrirDia(hoyISO)}>
                         <Icon name="plus" size={14} /> Añadir tarea
                       </button>
@@ -895,7 +971,7 @@ export function CalendarPage() {
             asignaturas={asigApi.asignaturas}
             onGuardarClase={guardarClaseSemanal}
             onBorrarClase={borrarClaseSemanal}
-            onGestionarAsignaturas={() => setModalCategorias(true)}
+            onGestionarAsignaturas={() => abrirGestor({ tab: "asignaturas", vista: "lista" })}
           />
         ) : seccion === "recordatorios" ? (
           <RemindersSection
@@ -912,21 +988,39 @@ export function CalendarPage() {
             onBorrarNota={borrarNotaBloc}
           />
         ) : <>
-          <Toolbar tipo={filtros.tipo} onTipo={filtros.setTipo} asignatura={filtros.asignatura} onAsignatura={filtros.setAsignatura} asignaturas={asigApi.asignaturas} />
+          <Toolbar
+            tipo={filtros.tipo}
+            onTipo={filtros.setTipo}
+            editorFiltros={filtros}
+            asignatura={filtros.asignatura}
+            onAsignatura={filtros.setAsignatura}
+            asignaturas={asigApi.asignaturas}
+          />
           <section className="mobile-subject-tray" aria-label="Categorías disponibles">
             <div className="mobile-tray-head">
               <div>
                 <b>Categorías</b>
                 <span>Toca una para crear una tarea</span>
               </div>
-              <button
-                type="button"
-                className="mobile-tray-add-btn"
-                onClick={() => abrirGestor({ tab: "asignaturas" })}
-                title="Crear nueva categoría"
-              >
-                <Icon name="plus" size={12} />Nueva
-              </button>
+              <div className="mobile-tray-actions">
+                <button
+                  type="button"
+                  className="mobile-tray-manage-btn"
+                  onClick={() => abrirGestor({ tab: "asignaturas", vista: "lista" })}
+                  title="Editar o eliminar categorías"
+                  aria-label="Gestionar categorías"
+                >
+                  <Icon name="pencil" size={12} />Gestionar
+                </button>
+                <button
+                  type="button"
+                  className="mobile-tray-add-btn"
+                  onClick={() => abrirGestor({ tab: "asignaturas", vista: "crear" })}
+                  title="Crear nueva categoría"
+                >
+                  <Icon name="plus" size={12} />Nueva
+                </button>
+              </div>
             </div>
             <div className="mobile-subjects">
               {asigApi.asignaturas.map((asignatura) => (
@@ -950,8 +1044,8 @@ export function CalendarPage() {
           <section className="cal">
             <CalendarHeader titulo={cal.titulo} inicio={cal.inicio} fin={cal.fin} vista={cal.vista} onVista={cal.setVista} onMover={cal.mover} onHoy={cal.irAHoy} onAnadir={() => abrirDia(todayISO())} />
             {cal.vista === "mes"
-              ? <MonthView year={cal.year} month={cal.month} tareas={filtros.visibles} asignaturas={mapa} onSelectDay={abrirDia} onToggle={tareasApi.toggle} onDropSubject={crearDesdeAsignatura} onDropScheduleClass={crearDesdeBloqueHorario} onMoveTask={moverTarea} />
-              : <WeekView inicio={cal.inicio} dias={cal.vista === "dia" ? 1 : 7} tareas={filtros.visibles} asignaturas={mapa} onSelectDay={abrirDia} onToggle={tareasApi.toggle} onDropSubject={crearDesdeAsignatura} onDropScheduleClass={crearDesdeBloqueHorario} onMoveTask={moverTarea} />}
+              ? <MonthView year={cal.year} month={cal.month} tareas={filtros.visibles} asignaturas={mapa} mapaTipos={filtros.mapaTipos} onSelectDay={abrirDia} onToggle={tareasApi.toggle} onDropSubject={crearDesdeAsignatura} onDropScheduleClass={crearDesdeBloqueHorario} onMoveTask={moverTarea} />
+              : <WeekView inicio={cal.inicio} dias={cal.vista === "dia" ? 1 : 7} tareas={filtros.visibles} asignaturas={mapa} mapaTipos={filtros.mapaTipos} onSelectDay={abrirDia} onToggle={tareasApi.toggle} onDropSubject={crearDesdeAsignatura} onDropScheduleClass={crearDesdeBloqueHorario} onMoveTask={moverTarea} />}
           </section>
         </>}
       </main>
@@ -1022,16 +1116,27 @@ export function CalendarPage() {
             </div>
 
             <div className="mobile-drawer-sections-head">
-              <span className="group-title">SECCIONES</span>
-              <button
-                type="button"
-                className="mobile-drawer-manage-btn"
-                onClick={() => { abrirGestor({ tab: "secciones" }); setMenuMovil(false); }}
-                title="Gestionar secciones y categorías"
-                aria-label="Gestionar secciones y categorías"
-              >
-                <Icon name="sliders" size={14} />
-              </button>
+              <span className="group-title">CATEGORÍAS Y SECCIONES</span>
+              <div className="mobile-drawer-head-actions">
+                <button
+                  type="button"
+                  className="mobile-drawer-manage-pill"
+                  onClick={() => { abrirGestor({ tab: "asignaturas", vista: "lista" }); setMenuMovil(false); }}
+                  title="Ver, editar o eliminar categorías"
+                >
+                  <Icon name="pencil" size={12} />
+                  <span>Categorías</span>
+                </button>
+                <button
+                  type="button"
+                  className="mobile-drawer-manage-btn"
+                  onClick={() => { abrirGestor({ tab: "secciones" }); setMenuMovil(false); }}
+                  title="Gestionar secciones"
+                  aria-label="Gestionar secciones"
+                >
+                  <Icon name="sliders" size={14} />
+                </button>
+              </div>
             </div>
 
             <div className="mobile-drawer-sections-tree">
@@ -1054,36 +1159,112 @@ export function CalendarPage() {
                         <span className="mobile-section-name">{cat.nombre}</span>
                         {items.length > 0 && <span className="mobile-section-count">{items.length}</span>}
                       </button>
-                      <button
-                        type="button"
-                        className="mobile-section-add-btn"
-                        onClick={() => {
-                          abrirGestor({ tab: "asignaturas", seccionId: cat.id });
-                          setMenuMovil(false);
-                        }}
-                        title={`Añadir categoría en ${cat.nombre}`}
-                        aria-label={`Añadir categoría en ${cat.nombre}`}
-                      >
-                        <Icon name="plus" size={12} />
-                      </button>
+                      <div className="mobile-section-row-actions">
+                        <button
+                          type="button"
+                          className="mobile-section-add-btn"
+                          onClick={() => {
+                            abrirGestor({ tab: "secciones", editarSeccionId: cat.id });
+                            setMenuMovil(false);
+                          }}
+                          title={`Editar sección ${cat.nombre}`}
+                          aria-label={`Editar sección ${cat.nombre}`}
+                        >
+                          <Icon name="pencil" size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          className="mobile-section-add-btn"
+                          onClick={() => {
+                            abrirGestor({ tab: "asignaturas", seccionId: cat.id });
+                            setMenuMovil(false);
+                          }}
+                          title={`Añadir categoría en ${cat.nombre}`}
+                          aria-label={`Añadir categoría en ${cat.nombre}`}
+                        >
+                          <Icon name="plus" size={12} />
+                        </button>
+                      </div>
                     </div>
 
                     {abierta && (
                       <div className="mobile-sub-list">
-                        {items.map((a) => (
-                          <button
-                            key={a.id}
-                            type="button"
-                            className={`mobile-sub-item${filtros.asignatura === a.id ? " on" : ""}`}
-                            onClick={() => {
-                              filtros.setAsignatura(filtros.asignatura === a.id ? "todas" : a.id);
-                              setSeccion("calendario");
-                              setMenuMovil(false);
-                            }}
-                          >
-                            <i className="dot" style={{ background: a.color }} />
-                            <span className="sub-name">{a.nombre}</span>
-                          </button>
+                        {items.map((a, idxItem) => (
+                          <div key={a.id} className="mobile-sub-row">
+                            <button
+                              type="button"
+                              className={`mobile-sub-item${filtros.asignatura === a.id ? " on" : ""}`}
+                              onClick={() => {
+                                filtros.setAsignatura(filtros.asignatura === a.id ? "todas" : a.id);
+                                setSeccion("calendario");
+                                setMenuMovil(false);
+                              }}
+                            >
+                              <i className="dot" style={{ background: a.color }} />
+                              <span className="sub-name">{a.nombre}</span>
+                            </button>
+                            <div className="mobile-sub-actions">
+                              <DropdownMenu.Root>
+                                <DropdownMenu.Trigger asChild>
+                                  <button
+                                    type="button"
+                                    className="mobile-sub-action"
+                                    title={`Opciones de ${a.nombre}`}
+                                    aria-label={`Opciones de categoría ${a.nombre}`}
+                                  >
+                                    <Icon name="more-horizontal" size={14} />
+                                  </button>
+                                </DropdownMenu.Trigger>
+                                <DropdownMenu.Portal>
+                                  <DropdownMenu.Content className="sidebar-dropdown sidebar-category-dropdown" side="left" align="start" sideOffset={6}>
+                                    {idxItem > 0 && (
+                                      <DropdownMenu.Item onSelect={() => reordenarAsignaturas(a.id, items[idxItem - 1].id)}>
+                                        <Icon name="chevron-up" size={15} />Subir
+                                      </DropdownMenu.Item>
+                                    )}
+                                    {idxItem < items.length - 1 && (
+                                      <DropdownMenu.Item onSelect={() => reordenarAsignaturas(a.id, items[idxItem + 1].id)}>
+                                        <Icon name="chevron-down" size={15} />Bajar
+                                      </DropdownMenu.Item>
+                                    )}
+                                    {(idxItem > 0 || idxItem < items.length - 1) && <DropdownMenu.Separator />}
+                                    <DropdownMenu.Item onSelect={() => { abrirGestor({ tab: "asignaturas", editarAsignaturaId: a.id }); setMenuMovil(false); }}>
+                                      <Icon name="pencil" size={15} />Editar categoría
+                                    </DropdownMenu.Item>
+                                    {categorias.length > 1 && (
+                                      <>
+                                        <DropdownMenu.Separator />
+                                        <div className="dropdown-sublabel">Mover a sección</div>
+                                        {categorias
+                                          .filter((c) => c.id !== cat.id)
+                                          .map((c) => (
+                                            <DropdownMenu.Item
+                                              key={c.id}
+                                              onSelect={() => {
+                                                setCategoriaPorAsignatura((actual) => ({ ...actual, [a.id]: c.id }));
+                                                setToast({ mensaje: `"${a.nombre}" movida a ${c.nombre}.`, tipo: "exito" });
+                                              }}
+                                            >
+                                              <Icon name="chevron-right" size={14} />{c.nombre}
+                                            </DropdownMenu.Item>
+                                          ))}
+                                      </>
+                                    )}
+                                    <DropdownMenu.Separator />
+                                    <DropdownMenu.Item
+                                      className="danger"
+                                      onSelect={() => {
+                                        abrirGestor({ tab: "asignaturas", vista: "lista", borrarAsignaturaId: a.id });
+                                        setMenuMovil(false);
+                                      }}
+                                    >
+                                      <Icon name="trash" size={15} />Eliminar categoría
+                                    </DropdownMenu.Item>
+                                  </DropdownMenu.Content>
+                                </DropdownMenu.Portal>
+                              </DropdownMenu.Root>
+                            </div>
+                          </div>
                         ))}
                         {items.length === 0 && (
                           <span className="mobile-empty-sec">Sin categorías</span>
@@ -1152,6 +1333,10 @@ export function CalendarPage() {
             fecha={dia}
             tareas={tareasApi.tareas.filter((t) => t.fecha === dia)}
             asignaturas={asigApi.asignaturas}
+            tiposDisponibles={filtros.tiposVisibles}
+            definicionesFiltros={filtros.definiciones}
+            mapaTipos={filtros.mapaTipos}
+            tipoInicial={filtros.tipo !== "todos" ? filtros.tipo : null}
             onAdd={tareasApi.add}
             onToggle={tareasApi.toggle}
             onUpdate={tareasApi.update}
@@ -1162,18 +1347,25 @@ export function CalendarPage() {
       </Dialog>
       <CategoriesModal
         abierto={modalCategorias}
-        onCerrar={() => setModalCategorias(false)}
+        onCerrar={() => {
+          setModalCategorias(false);
+          setCategoriaEditarId(null);
+          setCategoriaBorrarId(null);
+        }}
         asignaturas={asigApi.asignaturas}
         categorias={categorias}
         categoriaPorAsignatura={categoriaPorAsignatura}
         onAdd={asigApi.add}
         onUpdate={asigApi.update}
         onRemove={asigApi.remove}
+        onReorder={reordenarAsignaturas}
         onAsignarCategoria={(asignaturaId, categoriaId) =>
           setCategoriaPorAsignatura((actual) => ({ ...actual, [asignaturaId]: categoriaId }))
         }
         seccionInicialId={seccionInicialCat}
         editarAsignaturaId={categoriaEditarId}
+        borrarAsignaturaId={categoriaBorrarId}
+        vistaInicial={vistaCategorias}
       />
 
       <SectionsModal
@@ -1185,17 +1377,7 @@ export function CalendarPage() {
         onCrearCategoria={crearCategoriaRapida}
         onRenombrarCategoria={renombrarCategoria}
         onBorrarCategoria={borrarCategoria}
-        onReorderCategorias={(origen, destino) =>
-          setCategorias((actual) => {
-            const orden = actual.filter((categoria) => categoria.id !== origen);
-            orden.splice(
-              orden.findIndex((categoria) => categoria.id === destino),
-              0,
-              actual.find((categoria) => categoria.id === origen)!
-            );
-            return orden;
-          })
-        }
+        onReorderCategorias={reordenarCategorias}
         editarSeccionId={seccionEditarId}
       />
 
