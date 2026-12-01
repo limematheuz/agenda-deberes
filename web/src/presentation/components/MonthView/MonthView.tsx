@@ -35,6 +35,7 @@ export function MonthView({ year, month, tareas, asignaturas, mapaTipos, onSelec
       <div className="mgrid">
         {cells.map(({ iso: d, inMonth }) => {
           const ts = porDia.get(d) ?? [];
+          const esDiaFestivo = ts.some((t) => t.tipo === "festivo");
           const visibles = ts.slice(0, MAX_VISIBLE_PILLS);
           const restantes = ts.length - visibles.length;
           return (
@@ -42,7 +43,7 @@ export function MonthView({ year, month, tareas, asignaturas, mapaTipos, onSelec
               key={d}
               role="button"
               tabIndex={0}
-              className={`cell${!inMonth ? " outside" : ""}${d === hoy ? " today" : ""}${sobre === d ? " drag-over" : ""}`}
+              className={`cell${!inMonth ? " outside" : ""}${d === hoy ? " today" : ""}${esDiaFestivo ? " is-holiday" : ""}${sobre === d ? " drag-over" : ""}`}
               onClick={() => onSelectDay(d)}
               onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) onSelectDay(d); }}
               onDragOver={(e) => e.preventDefault()}
@@ -61,6 +62,7 @@ export function MonthView({ year, month, tareas, asignaturas, mapaTipos, onSelec
             >
               <div className="cell-top">
                 <span className="num">{Number(d.slice(8))}</span>
+                {esDiaFestivo && <span className="cell-holiday-tag">Festivo</span>}
               </div>
               <div className="pills">
                 {visibles.map((t) => (

@@ -154,7 +154,9 @@ export function WeekView({ inicio, tareas, asignaturas, mapaTipos, onSelectDay, 
         <div className="week">
           {diasCalendario.map((d) => {
             const f = fromISO(d);
-            const tareasDia = porDia.get(d) ?? [];
+            const todasDia = porDia.get(d) ?? [];
+            const festivosDia = todasDia.filter((t) => t.tipo === "festivo");
+            const tareasDia = todasDia.filter((t) => t.tipo !== "festivo");
             const bloquesRaw: BloqueDia[] = tareasDia.map((t, idx) => {
               const startMin = t.hora ? parseMinutos(t.hora, 9) : (8 + idx) * 60;
               return { key: `tarea-${t.id}`, startMin, endMin: startMin + 30, tarea: t };
@@ -162,11 +164,20 @@ export function WeekView({ inicio, tareas, asignaturas, mapaTipos, onSelectDay, 
             const bloques = distribuirBloquesDia(bloquesRaw);
 
             return (
-              <div key={d} className={`wcol${d === diaMovil ? " mobile-active" : ""}`}>
+              <div key={d} className={`wcol${d === diaMovil ? " mobile-active" : ""}${festivosDia.length > 0 ? " is-holiday" : ""}`}>
                 <div className="whead">
                   <span className="cap">{f.toLocaleDateString("es-ES", { weekday: "short" })}</span>
                   <b className={d === hoy ? "today" : ""}>{f.getDate()}</b>
                 </div>
+                {festivosDia.length > 0 && (
+                  <div className="week-holiday-strip" onClick={() => onSelectDay(d)}>
+                    {festivosDia.map((fest) => (
+                      <span key={fest.id} className="week-holiday-pill" title={fest.titulo}>
+                        ✦ {fest.titulo}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 <div
                   className={`wbody${sobre === d ? " drag-over" : ""}`}
                   role="button"

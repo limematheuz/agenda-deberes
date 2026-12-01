@@ -202,8 +202,9 @@ export function SchoolCalendarModal({
             <div className="school-cal-section-head">
               <h4>2. Auto-importación desde carpeta local</h4>
               <p>
-                Elige una sola vez tu carpeta de descargas: cada vez que baje un `.ics` nuevo, CalendarAppio lo detecta
-                e importa solo sin buscar ni arrastrar archivos.
+                Vincula exactamente la carpeta donde tu navegador guarda las descargas (normalmente{" "}
+                <code>Descargas</code> / <code>Downloads</code>): así cada `.ics` recién bajado se importa solo sin
+                mover ni arrastrar archivos.
               </p>
             </div>
 

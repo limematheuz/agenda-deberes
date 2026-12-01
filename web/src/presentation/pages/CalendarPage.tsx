@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { tareaOcurreEnDia } from "../../domain/agenda";
 import { formatLong, todayISO } from "../../domain/dates";
 import { tipoLabel, type ClaseSemanal, type ConfigCalendarioExterno, type ISODate, type NotaBloc, type Recordatorio } from "../../domain/entities";
 import type { AgendaCloudState } from "../../domain/ports";
@@ -1712,7 +1713,7 @@ export function CalendarPage() {
         {dia && (
           <DayPanel
             fecha={dia}
-            tareas={tareasApi.tareas.filter((t) => t.fecha === dia)}
+            tareas={tareasApi.tareas.filter((t) => tareaOcurreEnDia(t, dia))}
             asignaturas={asigApi.asignaturas}
             tiposDisponibles={filtros.tiposVisibles}
             definicionesFiltros={filtros.definiciones}

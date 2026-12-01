@@ -107,3 +107,51 @@
 .pill.u-vencida .udot {
   animation: pulso 2s ease-in-out infinite;
 }
+
+/* Diseño exclusivo para días festivos / vacaciones (claramente distinto de las tareas) */
+.pill.is-holiday {
+  background: linear-gradient(95deg, #fffbeb 0%, #fef3c7 100%);
+  border: 1px dashed rgba(217, 119, 6, 0.55);
+  box-shadow: none;
+  color: #92400e;
+  border-radius: 999px;
+  align-items: center;
+}
+
+.pill.is-holiday.compact {
+  min-height: 22px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px dashed rgba(217, 119, 6, 0.52);
+  background: linear-gradient(95deg, #fffbeb 0%, #fef3c7 100%);
+}
+
+.pill.is-holiday strong {
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.01em;
+  color: #92400e;
+}
+
+.holiday-emblem {
+  font-size: 10px;
+  line-height: 1;
+  color: #d97706;
+  flex: none;
+}
+
+:root[data-theme="oscuro"] .pill.is-holiday,
+:root[data-theme="oscuro"] .pill.is-holiday.compact {
+  background: linear-gradient(95deg, rgba(120, 53, 15, 0.36) 0%, rgba(146, 64, 14, 0.26) 100%);
+  border: 1px dashed rgba(251, 191, 36, 0.48);
+  color: #fde68a;
+}
+
+:root[data-theme="oscuro"] .pill.is-holiday strong {
+  color: #fde68a;
+}
+
+:root[data-theme="oscuro"] .holiday-emblem {
+  color: #fbbf24;
+}
