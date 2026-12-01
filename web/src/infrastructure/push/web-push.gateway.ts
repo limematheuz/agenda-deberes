@@ -73,7 +73,13 @@ async function esperarServiceWorker(timeoutMs = 2500): Promise<ServiceWorkerRegi
 
 export function registrarServiceWorker(): void {
   if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
-    void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    if (import.meta.env.DEV && typeof caches !== "undefined") {
+      void caches.keys().then((ks) => Promise.all(ks.map((k) => caches.delete(k)))).catch(() => undefined);
+    }
+    void navigator.serviceWorker
+      .register("/sw.js", { updateViaCache: "none" })
+      .then((reg) => reg.update().catch(() => undefined))
+      .catch(() => undefined);
   }
 }
 

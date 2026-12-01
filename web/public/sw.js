@@ -1,5 +1,9 @@
 // Service worker de CalendarAppio: caché offline para abrir la PWA sin red + notificaciones push.
 const CACHE_NAME = "__CALENDARAPPIO_CACHE_VERSION__";
+const ES_ENTORNO_DEV =
+  CACHE_NAME.includes("__CALENDARAPPIO_CACHE_VERSION__") ||
+  self.location.hostname === "localhost" ||
+  self.location.hostname === "127.0.0.1";
 const CORE_ASSETS = [
   "/",
   "/index.html",
@@ -27,6 +31,10 @@ const CORE_ASSETS = [
 // __BUILD_ASSETS_INJECT__
 
 self.addEventListener("install", (event) => {
+  if (ES_ENTORNO_DEV) {
+    event.waitUntil(self.skipWaiting());
+    return;
+  }
   const activos = Array.from(new Set([...CORE_ASSETS, ...(self.__BUILD_ASSETS || [])]));
   event.waitUntil(
     caches
@@ -49,7 +57,7 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k.startsWith("calendarappio-") && k !== CACHE_NAME)
+            .filter((k) => ES_ENTORNO_DEV || (k.startsWith("calendarappio-") && k !== CACHE_NAME) || k.includes("__CALENDARAPPIO"))
             .map((k) => caches.delete(k)),
         ),
       )
@@ -68,6 +76,7 @@ async function fetchConTimeout(req, timeoutMs) {
 }
 
 self.addEventListener("fetch", (event) => {
+  if (ES_ENTORNO_DEV) return;
   const req = event.request;
   if (req.method !== "GET") return;
 
