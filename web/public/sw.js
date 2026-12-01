@@ -155,17 +155,17 @@ self.addEventListener("push", (event) => {
     }
   }
   const base = self.location.origin;
-  event.waitUntil(
-    self.registration.showNotification(d.title || "CalendarAppio", {
-      body: d.body || "",
-      icon: `${base}/notification-icon.png?v=5`,
-      badge: `${base}/badge-96.png?v=5`,
-      tag: d.tag || "calendarappio",
-      renotify: true,
-      vibrate: [180, 80, 180],
-      data: { url: d.url || "/" },
-    }),
-  );
+  const tag = d.tag || `calendarappio-${Date.now()}`;
+  const esPrueba = String(tag).startsWith("calendarappio-push-test");
+  const opciones = {
+    body: d.body || "",
+    icon: `${base}/notification-icon.png?v=5`,
+    badge: `${base}/badge-96.png?v=5`,
+    tag,
+    renotify: Boolean(d.renotify || esPrueba),
+    data: { url: d.url || "/" },
+  };
+  event.waitUntil(self.registration.showNotification(d.title || "CalendarAppio", opciones));
 });
 
 self.addEventListener("notificationclick", (event) => {

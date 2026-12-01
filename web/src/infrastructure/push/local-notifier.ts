@@ -1,12 +1,12 @@
-import { todayISO } from "../../domain/dates";
+import { daysUntil, todayISO } from "../../domain/dates";
 import type { Recordatorio, Tarea } from "../../domain/entities";
-import { describeDays, urgencyOf } from "../../domain/urgency";
 
-const NOTIFIED_PREFIX = "agenda-notified-keys-";
+const NOTIFIED_STORAGE_KEY = "agenda-progressive-notified-v3";
+const MAX_STORED_KEYS = 500;
 
-function leerNotificadosHoy(hoy: string): Set<string> {
+function leerClavesNotificadas(): Set<string> {
   try {
-    const raw = localStorage.getItem(`${NOTIFIED_PREFIX}${hoy}`);
+    const raw = localStorage.getItem(NOTIFIED_STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
     return new Set(Array.isArray(parsed) ? parsed : []);
   } catch {
@@ -14,16 +14,10 @@ function leerNotificadosHoy(hoy: string): Set<string> {
   }
 }
 
-function guardarNotificadosHoy(hoy: string, set: Set<string>): void {
+function guardarClavesNotificadas(set: Set<string>): void {
   try {
-    localStorage.setItem(`${NOTIFIED_PREFIX}${hoy}`, JSON.stringify([...set]));
-    // Limpiar claves de días anteriores
-    for (let i = localStorage.length - 1; i >= 0; i--) {
-      const k = localStorage.key(i);
-      if (k && k.startsWith(NOTIFIED_PREFIX) && k !== `${NOTIFIED_PREFIX}${hoy}`) {
-        localStorage.removeItem(k);
-      }
-    }
+    const lista = [...set].slice(-MAX_STORED_KEYS);
+    localStorage.setItem(NOTIFIED_STORAGE_KEY, JSON.stringify(lista));
   } catch {
     /* ignore */
   }
@@ -31,12 +25,11 @@ function guardarNotificadosHoy(hoy: string, set: Set<string>): void {
 
 /**
  * Muestra una notificación nativa en el sistema operativo (macOS, Android, iOS PWA, Windows).
- * Usa el Service Worker cuando está disponible (obligatorio en Android Chrome PWA) y `new Notification` como fallback.
  */
 export async function mostrarNotificacionDispositivo(
   titulo: string,
   cuerpo: string,
-  tag = "calendarappio-aviso",
+  tag = `calendarappio-${Date.now()}`,
 ): Promise<boolean> {
   if (typeof window === "undefined" || !("Notification" in window)) return false;
   if (Notification.permission !== "granted") return false;
@@ -45,37 +38,43 @@ export async function mostrarNotificacionDispositivo(
   const iconUrl = `${base}/notification-icon.png?v=5`;
   const badgeUrl = `${base}/badge-96.png?v=5`;
 
-  const opciones: NotificationOptions & { vibrate?: number[]; renotify?: boolean } = {
-    body: cuerpo,
-    icon: iconUrl,
-    badge: badgeUrl,
-    tag,
-    renotify: true,
-    vibrate: [180, 80, 180],
-    data: { url: "/" },
-  };
+  try {
+    const n = new Notification(titulo, {
+      body: cuerpo,
+      icon: iconUrl,
+      tag,
+    });
+    n.onclick = () => {
+      window.focus();
+      n.close();
+    };
+    return true;
+  } catch {
+    // Continuar con ServiceWorkerRegistration.showNotification (Android / iOS PWA)
+  }
 
   try {
     if ("serviceWorker" in navigator) {
       const reg = await Promise.race([
         navigator.serviceWorker.ready,
-        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1200)),
+        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 2000)),
       ]);
       if (reg && "showNotification" in reg) {
-        await reg.showNotification(titulo, opciones);
+        await reg.showNotification(titulo, {
+          body: cuerpo,
+          icon: iconUrl,
+          badge: badgeUrl,
+          tag,
+          data: { url: "/" },
+        });
         return true;
       }
     }
   } catch {
-    // Fallback a Notification API directa
-  }
-
-  try {
-    new Notification(titulo, { body: cuerpo, icon: iconUrl, tag });
-    return true;
-  } catch {
     return false;
   }
+
+  return false;
 }
 
 function minutosAhora(): number {
@@ -90,9 +89,21 @@ function parseHoraMinutos(hora: string | null): number | null {
   return Number(m[1]) * 60 + Number(m[2]);
 }
 
+function enVentanaManana(ahoraMin: number): boolean {
+  return ahoraMin >= 9 * 60 && ahoraMin <= 9 * 60 + 15; // 09:00 - 09:15 local
+}
+
+function esHoraDiurnaRazonable(hMin: number | null): boolean {
+  return hMin !== null && hMin >= 8 * 60 && hMin <= 21 * 60 + 30;
+}
+
 /**
- * Evalúa tareas prioritarias y recordatorios activos para hoy, enviando alertas nativas
- * al dispositivo por cada aviso que aún no haya sido notificado hoy.
+ * Evalúa tareas y recordatorios de forma progresiva e individual (por evento, nunca general):
+ * - 1 semana antes (7 días)
+ * - 3 días antes
+ * - 24 h antes
+ * - 30 min antes
+ * - A la hora exacta (o a las 09:00 para eventos sin hora)
  */
 export async function evaluarYNotificarPendientes(
   tareas: readonly Tarea[],
@@ -102,72 +113,182 @@ export async function evaluarYNotificarPendientes(
   if (Notification.permission !== "granted") return false;
 
   const hoy = todayISO();
-  const notificados = leerNotificadosHoy(hoy);
-  let huboCambios = false;
+  const notificados = leerClavesNotificadas();
+  let huboNuevas = false;
   const ahoraMin = minutosAhora();
 
-  // 1. Recordatorios activos para hoy o atrasados
-  const recsActivos = recordatorios.filter((r) => !r.hecho && r.fechaAviso !== null && r.fechaAviso <= hoy);
-  for (const r of recsActivos) {
-    const key = `rec:${r.id}`;
-    if (!notificados.has(key)) {
-      notificados.add(key);
-      huboCambios = true;
-      const detalle = r.fechaAviso ? describeDays(r.fechaAviso) : "Para hoy";
-      await mostrarNotificacionDispositivo(`🔔 ${r.titulo}`, `Recordatorio · ${detalle}`, `rec-${r.id}`);
-    }
-  }
+  const emitirUnaVez = async (clave: string, titulo: string, cuerpo: string, tag: string): Promise<void> => {
+    if (notificados.has(clave)) return;
+    notificados.add(clave);
+    huboNuevas = true;
+    await mostrarNotificacionDispositivo(titulo, cuerpo, tag);
+  };
 
-  // 2. Tareas que generan aviso por plazos (urgencia alta <= 3 días o media 4-7 días)
-  const conPlazo = tareas.filter((t) => !t.hecha && (urgencyOf(t) === "alta" || urgencyOf(t) === "media"));
-  for (const t of conPlazo) {
-    // Aviso general del día (máximo 1 vez al día por tarea urgente)
-    const keyDia = `tarea-dia:${t.id}`;
-    if (!notificados.has(keyDia)) {
-      notificados.add(keyDia);
-      huboCambios = true;
-      const horaTxt = t.hora ? ` a las ${t.hora.slice(0, 5)}` : "";
-      await mostrarNotificacionDispositivo(
-        `📌 ${t.titulo}`,
-        `${describeDays(t.fecha)}${horaTxt}`,
-        `tarea-${t.id}`,
+  for (const t of tareas) {
+    if (t.hecha) continue;
+    const dias = daysUntil(t.fecha);
+
+    if (t.tipo === "festivo") {
+      if (dias === 1 && enVentanaManana(ahoraMin)) {
+        await emitirUnaVez(
+          `festivo-1d:${t.id}:${t.fecha}`,
+          `🎉 Mañana es festivo · ${t.titulo}`,
+          "Día no lectivo en tu calendario",
+          `festivo-1d-${t.id}`,
+        );
+      }
+      continue;
+    }
+
+    if (dias < -1 || dias > 8) continue;
+
+    const hMin = parseHoraMinutos(t.hora);
+    const hora5 = t.hora ? t.hora.slice(0, 5) : null;
+
+    if (dias === 7 && (esHoraDiurnaRazonable(hMin) ? Math.abs(hMin! - ahoraMin) <= 4 : enVentanaManana(ahoraMin))) {
+      await emitirUnaVez(
+        `prog-7d:${t.id}:${t.fecha}:${hora5 ?? "allday"}`,
+        `📅 En 1 semana · ${t.titulo}`,
+        hora5 ? `Previsto para el ${t.fecha} a las ${hora5}` : `Previsto para el ${t.fecha}`,
+        `tarea-7d-${t.id}`,
       );
+      continue;
     }
 
-    // Aviso puntual si la tarea es hoy y tiene hora exacta (avisa 15 min antes y a la hora exacta)
-    if (t.fecha === hoy && t.hora) {
-      const mins = parseHoraMinutos(t.hora);
-      if (mins !== null) {
-        const diff = mins - ahoraMin;
-        if (diff >= 10 && diff <= 15) {
-          const keyPrevio = `tarea-15m:${t.id}`;
-          if (!notificados.has(keyPrevio)) {
-            notificados.add(keyPrevio);
-            huboCambios = true;
-            await mostrarNotificacionDispositivo(
-              `⏰ En ${diff} min: ${t.titulo}`,
-              `Programado a las ${t.hora.slice(0, 5)}`,
-              `tarea-prev-${t.id}`,
-            );
-          }
-        } else if (diff >= -2 && diff <= 1) {
-          const keyHora = `tarea-hora:${t.id}`;
-          if (!notificados.has(keyHora)) {
-            notificados.add(keyHora);
-            huboCambios = true;
-            await mostrarNotificacionDispositivo(
-              `🔔 Ahora (${t.hora.slice(0, 5)}): ${t.titulo}`,
-              `Es la hora de esta tarea`,
-              `tarea-hora-${t.id}`,
-            );
-          }
-        }
+    if (dias === 3 && (esHoraDiurnaRazonable(hMin) ? Math.abs(hMin! - ahoraMin) <= 4 : enVentanaManana(ahoraMin))) {
+      await emitirUnaVez(
+        `prog-3d:${t.id}:${t.fecha}:${hora5 ?? "allday"}`,
+        `📅 En 3 días · ${t.titulo}`,
+        hora5 ? `Previsto para el ${t.fecha} a las ${hora5}` : `Previsto para el ${t.fecha}`,
+        `tarea-3d-${t.id}`,
+      );
+      continue;
+    }
+
+    if (hMin !== null && hora5) {
+      const restantes = dias * 1440 + (hMin - ahoraMin);
+
+      if (restantes >= 1436 && restantes <= 1444) {
+        await emitirUnaVez(
+          `prog-24h:${t.id}:${t.fecha}:${hora5}`,
+          `📅 Mañana a las ${hora5} · ${t.titulo}`,
+          "Falta 1 día para este evento",
+          `tarea-24h-${t.id}`,
+        );
+      } else if (restantes >= 26 && restantes <= 33) {
+        await emitirUnaVez(
+          `prog-30m:${t.id}:${t.fecha}:${hora5}`,
+          `⏰ En ${restantes} min · ${t.titulo}`,
+          `Programado a las ${hora5}`,
+          `tarea-30m-${t.id}`,
+        );
+      } else if (restantes >= -4 && restantes <= 3) {
+        await emitirUnaVez(
+          `prog-0m:${t.id}:${t.fecha}:${hora5}`,
+          `🔔 Ahora (${hora5}) · ${t.titulo}`,
+          "Es la hora programada",
+          `tarea-0m-${t.id}`,
+        );
+      }
+      continue;
+    }
+
+    if (enVentanaManana(ahoraMin)) {
+      if (dias === 1) {
+        await emitirUnaVez(
+          `prog-allday-1d:${t.id}:${t.fecha}`,
+          `📅 Mañana · ${t.titulo}`,
+          "Previsto para mañana",
+          `tarea-1d-${t.id}`,
+        );
+      } else if (dias === 0) {
+        await emitirUnaVez(
+          `prog-allday-0d:${t.id}:${t.fecha}`,
+          `📌 Hoy · ${t.titulo}`,
+          "Previsto para hoy",
+          `tarea-0d-${t.id}`,
+        );
       }
     }
   }
 
-  if (huboCambios) {
-    guardarNotificadosHoy(hoy, notificados);
+  for (const r of recordatorios) {
+    if (r.hecho || !r.fechaAviso) continue;
+    const dias = daysUntil(r.fechaAviso);
+    if (dias < -1 || dias > 8) continue;
+
+    const hMin = parseHoraMinutos(r.horaAviso);
+    const hora5 = r.horaAviso ? r.horaAviso.slice(0, 5) : null;
+
+    if (dias === 7 && (esHoraDiurnaRazonable(hMin) ? Math.abs(hMin! - ahoraMin) <= 4 : enVentanaManana(ahoraMin))) {
+      await emitirUnaVez(
+        `rec-7d:${r.id}:${r.fechaAviso}:${hora5 ?? "allday"}`,
+        `🔔 En 1 semana · ${r.titulo}`,
+        hora5 ? `Recordatorio el ${r.fechaAviso} a las ${hora5}` : `Recordatorio el ${r.fechaAviso}`,
+        `rec-7d-${r.id}`,
+      );
+      continue;
+    }
+
+    if (dias === 3 && (esHoraDiurnaRazonable(hMin) ? Math.abs(hMin! - ahoraMin) <= 4 : enVentanaManana(ahoraMin))) {
+      await emitirUnaVez(
+        `rec-3d:${r.id}:${r.fechaAviso}:${hora5 ?? "allday"}`,
+        `🔔 En 3 días · ${r.titulo}`,
+        hora5 ? `Recordatorio el ${r.fechaAviso} a las ${hora5}` : `Recordatorio el ${r.fechaAviso}`,
+        `rec-3d-${r.id}`,
+      );
+      continue;
+    }
+
+    if (hMin !== null && hora5) {
+      const restantes = dias * 1440 + (hMin - ahoraMin);
+
+      if (restantes >= 1436 && restantes <= 1444) {
+        await emitirUnaVez(
+          `rec-24h:${r.id}:${r.fechaAviso}:${hora5}`,
+          `🔔 Mañana a las ${hora5} · ${r.titulo}`,
+          "Falta 1 día para este recordatorio",
+          `rec-24h-${r.id}`,
+        );
+      } else if (restantes >= 26 && restantes <= 33) {
+        await emitirUnaVez(
+          `rec-30m:${r.id}:${r.fechaAviso}:${hora5}`,
+          `⏰ En ${restantes} min · ${r.titulo}`,
+          `Recordatorio a las ${hora5}`,
+          `rec-30m-${r.id}`,
+        );
+      } else if (restantes >= -4 && restantes <= 3) {
+        await emitirUnaVez(
+          `rec-0m:${r.id}:${r.fechaAviso}:${hora5}`,
+          `🔔 ${r.titulo}`,
+          `Recordatorio programado (${hora5})`,
+          `rec-0m-${r.id}`,
+        );
+      }
+      continue;
+    }
+
+    if (enVentanaManana(ahoraMin)) {
+      if (dias === 1) {
+        await emitirUnaVez(
+          `rec-1d:${r.id}:${r.fechaAviso}`,
+          `🔔 Mañana · ${r.titulo}`,
+          "Recordatorio previsto para mañana",
+          `rec-1d-${r.id}`,
+        );
+      } else if (dias === 0 && r.fechaAviso === hoy) {
+        await emitirUnaVez(
+          `rec-allday:${r.id}:${r.fechaAviso}`,
+          `🔔 ${r.titulo}`,
+          "Recordatorio para hoy",
+          `rec-0d-${r.id}`,
+        );
+      }
+    }
   }
-  return huboCambios;
+
+  if (huboNuevas) {
+    guardarClavesNotificadas(notificados);
+  }
+  return huboNuevas;
 }

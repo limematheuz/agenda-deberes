@@ -1,8 +1,8 @@
 // Edge Function (TypeScript, Deno).
 // Se invoca de tres formas:
-// 1) Con x-cron-secret desde pg_cron cada 5 min (avisos diarios y por hora exacta con la app cerrada).
-// 2) Con Authorization: Bearer <JWT> y { modo: "inmediato" } al crear/editar tareas o recordatorios.
-// 3) Con Authorization: Bearer <JWT> y { modo: "prueba" } para verificar Web Push real en todos los dispositivos.
+// 1) Con x-cron-secret desde pg_cron cada 5 min (avisos progresivos con la app cerrada).
+// 2) Con Authorization: Bearer <JWT> y { modo: "inmediato" } al acercarse un evento en tiempo real.
+// 3) Con Authorization: Bearer <JWT> y { modo: "prueba", endpoint?: string } para verificar Web Push en el dispositivo actual.
 import { createClient } from "jsr:@supabase/supabase-js@2.118.0";
 import { enviarAvisos, enviarPruebaPush } from "./application/enviar-avisos.ts";
 import { env } from "./infrastructure/env.ts";
@@ -49,9 +49,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   let modo = "cron";
+  let endpointActual: string | undefined;
   try {
     const body = await req.json();
     if (body && typeof body.modo === "string") modo = body.modo;
+    if (body && typeof body.endpoint === "string" && body.endpoint.trim()) {
+      endpointActual = body.endpoint.trim();
+    }
   } catch {
     // Cuerpo vacío permitido
   }
@@ -61,7 +65,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const sender = new WebPushSender(env("VAPID_SUBJECT"), env("VAPID_PUBLIC_KEY"), env("VAPID_PRIVATE_KEY"));
 
     if (modo === "prueba" && userId) {
-      return json(await enviarPruebaPush({ store, sender }, userId));
+      return json(await enviarPruebaPush({ store, sender }, userId, endpointActual));
     }
 
     return json(await enviarAvisos({ store, sender, ahora: new Date(), userId }));

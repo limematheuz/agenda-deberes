@@ -31,9 +31,15 @@ export function useAsignaturas() {
       await run(async () => {
         const a = await repo.create(n);
         creada = a;
-        const siguiente = [...asignaturas, a].map((asignatura, orden) => ({ ...asignatura, orden }));
-        await repo.reorder(siguiente.map((asignatura) => asignatura.id));
-        setAsignaturas(siguiente);
+        let idsOrdenados: string[] = [];
+        setAsignaturas((prev) => {
+          const siguiente = [...prev, a].map((asignatura, orden) => ({ ...asignatura, orden }));
+          idsOrdenados = siguiente.map((asignatura) => asignatura.id);
+          return siguiente;
+        });
+        if (idsOrdenados.length > 0) {
+          await repo.reorder(idsOrdenados);
+        }
       });
       return creada;
     },

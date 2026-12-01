@@ -12,6 +12,7 @@ export const rank = (u: Urgency): number => ORDER.indexOf(u);
 export function urgencyOf(t: Tarea): Urgency {
   if (t.hecha) return "ninguna";
   const d = daysUntil(t.fecha);
+  if (t.tipo === "festivo") return d < 0 ? "ninguna" : "baja";
   if (d < 0) return "vencida";
   if (d === 0) return "hoy";
   if (d <= 1) return "critica";

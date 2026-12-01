@@ -161,7 +161,7 @@ export function DayPanel({
   const editar = (t: Tarea): void => setEdicion({ ...t });
   const guardarEdicion = (): void => {
     if (!edicion) return;
-    const { id, hecha: _hecha, ...cambios } = edicion;
+    const { id, hecha: _hecha, externalUid: _extUid, externalData: _extData, ...cambios } = edicion;
     if (!cambios.titulo.trim()) return;
     void onUpdate(id, { ...cambios, titulo: cambios.titulo.trim(), descripcion: cambios.descripcion?.trim() || null });
     setEdicion(null);
@@ -213,9 +213,75 @@ export function DayPanel({
                 </div>
               ) : <>
                 <div className="body">
+                  {t.externalData && (
+                    <div className="task-origin-banner">
+                      <span className="task-origin-badge">
+                        {t.externalData.fuente === "sallenet" ? "Sallenet" : "Calendario .ics"}
+                      </span>
+                      {t.externalData.cursoOrigen && (
+                        <span className="task-origin-course" title={t.externalData.cursoOrigen}>
+                          {t.externalData.cursoOrigen}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   <span className="titulo">{t.titulo}</span>
                   {t.descripcion && <TaskDescription texto={t.descripcion} />}
-                  <span className="task-meta"><span><Icon name="calendar" size={14} />{fechaLarga(t.fecha)}</span>{t.hora && <span><Icon name="clock" size={14} />{t.hora.slice(0, 5)}</span>}</span>
+                  {(() => {
+                    const descTrim = t.descripcion?.trim() ?? "";
+                    const enlacesExtra = (t.externalData?.enlaces ?? []).filter((enl) => enl.url !== descTrim);
+                    if (!t.externalData?.enlaceEvento && enlacesExtra.length === 0) return null;
+                    return (
+                      <div className="task-external-links" aria-label="Enlaces del evento">
+                        {t.externalData?.enlaceEvento && (
+                          <a
+                            className="task-link-pill task-link-origin"
+                            href={t.externalData.enlaceEvento}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={t.externalData.enlaceEvento}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <Icon name="link" size={12} />
+                            <span>Abrir evento en Sallenet</span>
+                          </a>
+                        )}
+                        {enlacesExtra.map((enl) => (
+                          <a
+                            key={enl.url}
+                            className="task-link-pill"
+                            href={enl.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={enl.url}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <Icon name="link" size={12} />
+                            <span>{enl.etiqueta}</span>
+                          </a>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                  <span className="task-meta">
+                    <span>
+                      <Icon name="calendar" size={14} />
+                      {t.externalData?.fechaFin
+                        ? `${fechaLarga(t.fecha)} → ${fechaLarga(t.externalData.fechaFin)}`
+                        : fechaLarga(t.fecha)}
+                    </span>
+                    {t.hora ? (
+                      <span>
+                        <Icon name="clock" size={14} />
+                        {t.externalData?.horaFin
+                          ? `${t.hora.slice(0, 5)} – ${t.externalData.horaFin.slice(0, 5)}`
+                          : t.hora.slice(0, 5)}
+                      </span>
+                    ) : (
+                      t.externalData?.todoElDia && <span>Todo el día</span>
+                    )}
+                    {t.externalData?.ubicacion && <span>📍 {t.externalData.ubicacion}</span>}
+                  </span>
                   <span className="chips">
                     <span className={`chip tipo-${t.tipo}`} style={{ "--task-tag": colorTipo } as CSSProperties}>{etiquetaTipo}</span>
                     {a && <span className="chip category-chip" style={{ "--c": a.color } as CSSProperties}><i className="dot" style={{ background: a.color }} />{a.nombre}</span>}

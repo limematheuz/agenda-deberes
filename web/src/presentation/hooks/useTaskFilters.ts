@@ -183,6 +183,29 @@ export function useTaskFilters(
     [actualizarPreferencias],
   );
 
+  const asegurarFiltro = useCallback(
+    (id: TipoTarea, etiqueta: string, color: string): void => {
+      actualizarPreferencias((actual) => {
+        const yaExiste = actual.extras.some((e) => e.value === id) || actual.orden.includes(id);
+        if (yaExiste) {
+          if (!actual.visibles.includes(id)) {
+            return { ...actual, visibles: [...actual.visibles, id] };
+          }
+          return actual;
+        }
+        return {
+          ...actual,
+          extras: [...actual.extras, { value: id, label: etiqueta, color }],
+          visibles: [...actual.visibles, id],
+          orden: [...actual.orden, id],
+          etiquetas: { ...actual.etiquetas, [id]: etiqueta },
+          colores: { ...actual.colores, [id]: color },
+        };
+      });
+    },
+    [actualizarPreferencias],
+  );
+
   const borrarFiltro = useCallback(
     (id: TipoTarea): void => {
       actualizarPreferencias((actual) => {
@@ -248,6 +271,7 @@ export function useTaskFilters(
     cambiarColor,
     moverFiltro,
     crearFiltro,
+    asegurarFiltro,
     borrarFiltro,
     restablecerFiltros,
     hidratarPreferencias,

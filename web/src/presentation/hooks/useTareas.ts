@@ -42,5 +42,6 @@ export function useTareas() {
       void dispararPushInmediato();
     }),
     remove: (id: string) => run(async () => { await repo.remove(id); setTareas((p) => p.filter((x) => x.id !== id)); }),
+    reload: () => run(async () => { setTareas(await repo.list()); }),
   };
 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { formatLong, todayISO } from "../../domain/dates";
-import { tipoLabel, type ClaseSemanal, type ISODate, type NotaBloc, type Recordatorio } from "../../domain/entities";
+import { tipoLabel, type ClaseSemanal, type ConfigCalendarioExterno, type ISODate, type NotaBloc, type Recordatorio } from "../../domain/entities";
 import type { AgendaCloudState } from "../../domain/ports";
 import { describeDays } from "../../domain/urgency";
 import { CalendarHeader } from "../components/CalendarHeader/CalendarHeader";
@@ -11,6 +11,19 @@ import { Icon } from "../components/Icon/Icon";
 import { MonthView } from "../components/MonthView/MonthView";
 import { NotificationPanel } from "../components/NotificationPanel/NotificationPanel";
 import { NotesSection, RemindersSection } from "../components/RemindersSection/RemindersSection";
+import { SchoolCalendarModal } from "../components/SchoolCalendarModal/SchoolCalendarModal";
+import {
+  desvincularCarpetaIcs,
+  importarFestivosEscolaresBarcelona,
+  limpiarTareasImportadasYDuplicadas,
+  obtenerEstadoCarpetaVinculada,
+  revisarCarpetaVinculadaIcs,
+  sincronizarDesdeUrlIcs,
+  sincronizarTextosIcs,
+  vincularCarpetaDescargasIcs,
+  type DependenciasSyncIcs,
+  type ResultadoSincronizacionIcs,
+} from "../../infrastructure/ical/ical-sync.service";
 import { obtenerIniciales, Sidebar, type SeccionApp, type UserProfile } from "../components/Sidebar/Sidebar";
 import { CategoriesModal } from "../components/SubjectsManager/CategoriesModal";
 import { SectionsModal } from "../components/SubjectsManager/SectionsModal";
@@ -39,6 +52,16 @@ const SCHEDULE_KEY = "agenda-horario-semanal";
 const SCHEDULE_SHOW_KEY = "agenda-mostrar-clases-calendario";
 const REMINDERS_KEY = "agenda-recordatorios-lista";
 const NOTEPAD_KEY = "agenda-bloc-notas";
+const EXTERNAL_CAL_KEY = "agenda-calendario-externo";
+const DEFAULT_EXTERNAL_CAL: ConfigCalendarioExterno = {
+  url: "",
+  nombre: "Calendario .ics",
+  autoSyncMinutos: 2,
+  ultimaSincronizacion: null,
+  totalImportados: 0,
+  bloqueadoCloudflare: false,
+  excluirDamAsix: true,
+};
 const DEFAULT_CATEGORIES: SubjectCategory[] = [{ id: "general", nombre: "General", abierta: true }];
 const DEMO_SEED_IDS = new Set(["rec-demo-1", "rec-demo-2", "nota-demo-1"]);
 
@@ -92,6 +115,23 @@ export function CalendarPage() {
 
   const [modalSecciones, setModalSecciones] = useState(false);
   const [seccionEditarId, setSeccionEditarId] = useState<string | null>(null);
+  const [modalCalendarioEscolar, setModalCalendarioEscolar] = useState(false);
+  const [sincronizandoIcs, setSincronizandoIcs] = useState(false);
+  const [carpetaIcsVinculada, setCarpetaIcsVinculada] = useState<string | null>(null);
+  const [permisoCarpetaIcs, setPermisoCarpetaIcs] = useState<boolean>(true);
+  const [ultimaLecturaCarpetaIcs, setUltimaLecturaCarpetaIcs] = useState<string | null>(null);
+  const [mensajeEstadoIcs, setMensajeEstadoIcs] = useState<{
+    texto: string;
+    tipo: "info" | "exito" | "alerta";
+  } | null>(null);
+  const [calendarioExterno, setCalendarioExterno] = useState<ConfigCalendarioExterno>(() => {
+    try {
+      const raw = localStorage.getItem(EXTERNAL_CAL_KEY);
+      return raw ? { ...DEFAULT_EXTERNAL_CAL, ...(JSON.parse(raw) as Partial<ConfigCalendarioExterno>) } : DEFAULT_EXTERNAL_CAL;
+    } catch {
+      return DEFAULT_EXTERNAL_CAL;
+    }
+  });
 
   const [editandoPerfil, setEditandoPerfil] = useState(false);
   const [nombrePerfil, setNombrePerfil] = useState("");
@@ -301,6 +341,9 @@ export function CalendarPage() {
         } else if (tieneFiltrosPersonalizadosLocal()) {
           migracionNube.filtrosTarea = leerPreferenciasFiltrosLocal();
         }
+        if (remoto.calendarioExterno?.url) {
+          setCalendarioExterno((actual) => ({ ...actual, ...remoto.calendarioExterno }));
+        }
       } else {
         if (emailSesion) {
           setPerfil((actual) => ({
@@ -330,6 +373,308 @@ export function CalendarPage() {
     localStorage.setItem(NOTEPAD_KEY, JSON.stringify(notasBloc));
     if (cloudListoPrevioRef.current) void userData.save({ notasBloc });
   }, [notasBloc, userData]);
+  useEffect(() => {
+    localStorage.setItem(EXTERNAL_CAL_KEY, JSON.stringify(calendarioExterno));
+    if (cloudListoPrevioRef.current) void userData.save({ calendarioExterno });
+  }, [calendarioExterno, userData]);
+
+  useEffect(() => {
+    void obtenerEstadoCarpetaVinculada().then((est) => {
+      setCarpetaIcsVinculada(est.nombre);
+      setPermisoCarpetaIcs(est.permisoConcedido);
+    });
+  }, []);
+
+  const syncIcsEnCursoRef = useRef(false);
+  const depsIcsRef = useRef<() => DependenciasSyncIcs>(() => {
+    throw new Error("No inicializado");
+  });
+  depsIcsRef.current = (): DependenciasSyncIcs => {
+    const seccionFpgs =
+      categorias.find((c) => /fpgs|cfgs|escuela|uni|curso|grado/i.test(c.nombre))?.id ??
+      categorias[0]?.id ??
+      "general";
+    return {
+      tareasActuales: tareasApi.tareas,
+      asignaturasActuales: asigApi.asignaturas,
+      seccionEscolarId: seccionFpgs,
+      excluirDamAsix: calendarioExterno.excluirDamAsix ?? true,
+      crearTarea: tareasApi.add,
+      actualizarTarea: tareasApi.update,
+      borrarTarea: tareasApi.remove,
+      marcarTareaHecha: tareasApi.toggle,
+      crearAsignatura: async (nueva) => {
+        const creada = await asigApi.add(nueva);
+        if (!creada) throw new Error("No se pudo crear la asignatura");
+        return creada;
+      },
+      asignarCategoria: (asignaturaId, categoriaId) => {
+        setCategoriaPorAsignatura((actual) => ({ ...actual, [asignaturaId]: categoriaId }));
+      },
+      asegurarFiltroFestivo: () => {
+        filtros.asegurarFiltro("festivo", "Festivos", "#f59e0b");
+      },
+      recargarTareas: tareasApi.reload,
+    };
+  };
+
+  const aplicarResultadoIcs = (res: ResultadoSincronizacionIcs, silencioso = false): void => {
+    if (!res.ok) {
+      if (res.bloqueadoCloudflare) {
+        setCalendarioExterno((actual) => ({ ...actual, bloqueadoCloudflare: true }));
+        if (!silencioso) {
+          setMensajeEstadoIcs({
+            texto: carpetaIcsVinculada
+              ? `Enlace de Sallenet guardado. Pulsa «Actualizar desde Sallenet» abajo: como tienes vinculada «${carpetaIcsVinculada}», el archivo descargado se importará solo en ~1 s sin arrastrar nada.`
+              : "Enlace de Sallenet guardado. La Salle bloquea servidores externos con Cloudflare: vincula una vez tu carpeta «Descargas» abajo y después te bastará pulsar «Actualizar desde Sallenet».",
+            tipo: "info",
+          });
+        }
+        return;
+      }
+      if (!silencioso && res.error) {
+        setMensajeEstadoIcs({
+          texto: res.error,
+          tipo: "alerta",
+        });
+      }
+      return;
+    }
+
+    const ahoraIso = new Date().toISOString();
+    setCalendarioExterno((actual) => ({
+      ...actual,
+      ultimaSincronizacion: ahoraIso,
+      totalImportados: res.totalEnFeed,
+      bloqueadoCloudflare: false,
+    }));
+
+    const resumenCambios =
+      res.creados === 0 && res.actualizados === 0
+        ? `Calendario al día (${res.totalEnFeed} eventos revisados, sin cambios nuevos).`
+        : `Sincronizados ${res.totalEnFeed} eventos: ${res.creados} nuevos y ${res.actualizados} actualizados.`;
+
+    if (!silencioso || res.creados > 0 || res.actualizados > 0) {
+      setMensajeEstadoIcs({ texto: resumenCambios, tipo: "exito" });
+      setToast({ mensaje: resumenCambios, tipo: "exito" });
+    }
+  };
+
+  const guardarYSincronizarUrlIcs = async (nuevaUrl: string, autoSyncMinutos: number): Promise<void> => {
+    setCalendarioExterno((actual) => ({
+      ...actual,
+      url: nuevaUrl,
+      autoSyncMinutos,
+      bloqueadoCloudflare: false,
+    }));
+    if (!nuevaUrl || syncIcsEnCursoRef.current) return;
+    syncIcsEnCursoRef.current = true;
+    setSincronizandoIcs(true);
+    setMensajeEstadoIcs(null);
+    try {
+      const res = await sincronizarDesdeUrlIcs(nuevaUrl, depsIcsRef.current());
+      aplicarResultadoIcs(res, false);
+    } finally {
+      syncIcsEnCursoRef.current = false;
+      setSincronizandoIcs(false);
+    }
+  };
+
+  const importarArchivoIcs = async (archivo: File): Promise<void> => {
+    if (syncIcsEnCursoRef.current) return;
+    syncIcsEnCursoRef.current = true;
+    setSincronizandoIcs(true);
+    setMensajeEstadoIcs(null);
+    try {
+      const texto = await archivo.text();
+      const res = await sincronizarTextosIcs(texto, depsIcsRef.current());
+      aplicarResultadoIcs(res, false);
+    } catch (e) {
+      setMensajeEstadoIcs({
+        texto: e instanceof Error ? e.message : "No se pudo leer el archivo .ics.",
+        tipo: "alerta",
+      });
+    } finally {
+      syncIcsEnCursoRef.current = false;
+      setSincronizandoIcs(false);
+    }
+  };
+
+  const vincularCarpetaEscolar = async (): Promise<void> => {
+    try {
+      const nombre = await vincularCarpetaDescargasIcs();
+      if (!nombre) return;
+      setCarpetaIcsVinculada(nombre);
+      setPermisoCarpetaIcs(true);
+      setSincronizandoIcs(true);
+      const res = await revisarCarpetaVinculadaIcs(depsIcsRef.current(), true, true);
+      setSincronizandoIcs(false);
+      setUltimaLecturaCarpetaIcs(new Date().toISOString());
+      if (res && !res.permisoDenegado) aplicarResultadoIcs(res, false);
+      else {
+        setMensajeEstadoIcs({
+          texto: `Carpeta «${nombre}» vinculada. Se sincronizará automáticamente cada ${calendarioExterno.autoSyncMinutos || 2} min.`,
+          tipo: "exito",
+        });
+      }
+    } catch {
+      setSincronizandoIcs(false);
+    }
+  };
+
+  const desvincularCarpetaEscolar = async (): Promise<void> => {
+    await desvincularCarpetaIcs();
+    setCarpetaIcsVinculada(null);
+    setPermisoCarpetaIcs(false);
+    setUltimaLecturaCarpetaIcs(null);
+    setMensajeEstadoIcs({ texto: "Carpeta local desvinculada.", tipo: "info" });
+  };
+
+  const reactivarPermisoCarpetaEscolar = async (): Promise<void> => {
+    if (syncIcsEnCursoRef.current) return;
+    syncIcsEnCursoRef.current = true;
+    setSincronizandoIcs(true);
+    try {
+      const res = await revisarCarpetaVinculadaIcs(depsIcsRef.current(), true, true);
+      if (res?.permisoDenegado) {
+        setPermisoCarpetaIcs(false);
+      } else {
+        setPermisoCarpetaIcs(true);
+        setUltimaLecturaCarpetaIcs(new Date().toISOString());
+        if (res) aplicarResultadoIcs(res, false);
+      }
+    } finally {
+      syncIcsEnCursoRef.current = false;
+      setSincronizandoIcs(false);
+    }
+  };
+
+  const cambiarIntervaloAutoSync = (minutos: number): void => {
+    setCalendarioExterno((actual) => ({ ...actual, autoSyncMinutos: minutos }));
+  };
+
+  const limpiezaInicialHechaRef = useRef(false);
+  useEffect(() => {
+    if (!cloudCargado || limpiezaInicialHechaRef.current) return;
+    limpiezaInicialHechaRef.current = true;
+    void limpiarTareasImportadasYDuplicadas(depsIcsRef.current());
+  }, [cloudCargado]);
+
+  const cambiarFiltroDamAsix = (excluir: boolean): void => {
+    setCalendarioExterno((actual) => ({ ...actual, excluirDamAsix: excluir }));
+    if (excluir) {
+      void limpiarTareasImportadasYDuplicadas({
+        ...depsIcsRef.current(),
+        excluirDamAsix: true,
+      }).then((eliminadas) => {
+        if (eliminadas > 0) {
+          setToast({ mensaje: `Ocultadas ${eliminadas} entregas de DAM / ASIX o duplicadas.`, tipo: "exito" });
+        }
+      });
+    }
+  };
+
+  const cargarFestivosEscolares = async (): Promise<void> => {
+    if (syncIcsEnCursoRef.current) return;
+    syncIcsEnCursoRef.current = true;
+    setSincronizandoIcs(true);
+    try {
+      const { creados, total } = await importarFestivosEscolaresBarcelona(depsIcsRef.current());
+      const msg =
+        creados > 0
+          ? `Añadidos ${creados} festivos y periodos vacacionales (curs 2026–2027) bajo el filtro «Festivos».`
+          : `Los ${total} festivos oficiales del curso 2026–2027 ya están cargados en tu calendario.`;
+      setMensajeEstadoIcs({ texto: msg, tipo: "exito" });
+      setToast({ mensaje: msg, tipo: "exito" });
+    } finally {
+      syncIcsEnCursoRef.current = false;
+      setSincronizandoIcs(false);
+    }
+  };
+
+  const activarEscuchaRapidaDescarga = (): void => {
+    if (!carpetaIcsVinculada) return;
+    setMensajeEstadoIcs({
+      texto: `Esperando descarga en «${carpetaIcsVinculada}»… se importará automáticamente en cuanto baje.`,
+      tipo: "info",
+    });
+    let intentos = 0;
+    const idRapido = window.setInterval(() => {
+      intentos++;
+      if (intentos > 18) {
+        window.clearInterval(idRapido);
+        return;
+      }
+      if (syncIcsEnCursoRef.current) return;
+      syncIcsEnCursoRef.current = true;
+      void revisarCarpetaVinculadaIcs(depsIcsRef.current(), false, false)
+        .then((res) => {
+          if (res) {
+            aplicarResultadoIcs(res, false);
+            window.clearInterval(idRapido);
+          }
+        })
+        .finally(() => {
+          syncIcsEnCursoRef.current = false;
+        });
+    }, 1000);
+  };
+
+  // Sincronización automática por URL cada N minutos (por defecto cada 2 min) cuando el servidor escolar es accesible
+  useEffect(() => {
+    if (!cloudCargado || !calendarioExterno.url || calendarioExterno.bloqueadoCloudflare) return;
+    const intervaloMs = Math.max(1, calendarioExterno.autoSyncMinutos || 2) * 60_000;
+    const ejecutar = async (): Promise<void> => {
+      if (syncIcsEnCursoRef.current) return;
+      syncIcsEnCursoRef.current = true;
+      try {
+        const res = await sincronizarDesdeUrlIcs(calendarioExterno.url, depsIcsRef.current());
+        aplicarResultadoIcs(res, true);
+      } finally {
+        syncIcsEnCursoRef.current = false;
+      }
+    };
+    void ejecutar();
+    const timer = window.setInterval(() => void ejecutar(), intervaloMs);
+    return () => window.clearInterval(timer);
+  }, [cloudCargado, calendarioExterno.url, calendarioExterno.autoSyncMinutos, calendarioExterno.bloqueadoCloudflare]);
+
+  // Vigilancia automática de la carpeta local vinculada:
+  // 1) Detección rápida cada 5 s cuando cambia la huella del archivo .ics.
+  // 2) Re-sincronización periódica completa cada X min (`autoSyncMinutos`) + al volver a enfocar la app.
+  useEffect(() => {
+    if (!cloudCargado || !carpetaIcsVinculada) return;
+    const intervaloMinMs = Math.max(1, calendarioExterno.autoSyncMinutos || 2) * 60_000;
+
+    const ejecutarRevision = async (forzarCompleta: boolean): Promise<void> => {
+      if (syncIcsEnCursoRef.current) return;
+      syncIcsEnCursoRef.current = true;
+      try {
+        const res = await revisarCarpetaVinculadaIcs(depsIcsRef.current(), forzarCompleta, false);
+        if (res?.permisoDenegado) {
+          setPermisoCarpetaIcs(false);
+          return;
+        }
+        setPermisoCarpetaIcs(true);
+        setUltimaLecturaCarpetaIcs(new Date().toISOString());
+        if (res) aplicarResultadoIcs(res, true);
+      } finally {
+        syncIcsEnCursoRef.current = false;
+      }
+    };
+
+    void ejecutarRevision(true);
+    const timerRapido = window.setInterval(() => void ejecutarRevision(false), 5000);
+    const timerPeriodico = window.setInterval(() => void ejecutarRevision(true), intervaloMinMs);
+    const onFocus = (): void => void ejecutarRevision(false);
+    window.addEventListener("focus", onFocus);
+
+    return () => {
+      window.clearInterval(timerRapido);
+      window.clearInterval(timerPeriodico);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [cloudCargado, carpetaIcsVinculada, calendarioExterno.autoSyncMinutos]);
 
   const crearRecordatorio = (nuevo: Omit<Recordatorio, "id" | "creadoEn" | "hecho">): void => {
     setRecordatorios((actual) => [
@@ -430,21 +775,31 @@ export function CalendarPage() {
   const solicitarPermisoAvisos = async (): Promise<void> => {
     const resultado = await push.activar();
     if (resultado === "activo") {
-      setToast({ mensaje: "Notificaciones activadas en este dispositivo.", tipo: "exito" });
+      setToast({
+        mensaje: "Notificaciones activadas. Recibirás avisos a medida que se acerque cada evento.",
+        tipo: "exito",
+      });
     } else if (resultado === "bloqueado") {
       setToast({
-        mensaje: "Permiso bloqueado: actívalo en el candado del navegador o en Ajustes del Sistema → Notificaciones.",
+        mensaje: "Permiso bloqueado: actívalo en el candado del navegador y en Ajustes del Sistema → Notificaciones.",
         tipo: "error",
       });
     } else if (resultado === "no-soportado") {
       setToast({
-        mensaje: "Tu navegador actual no soporta notificaciones aquí.",
+        mensaje: "Tu navegador actual no soporta notificaciones aquí. Ábrelo en Safari o Google Chrome.",
+        tipo: "error",
+      });
+    } else {
+      setToast({
+        mensaje: "No se pudo completar la suscripción push. Pulsa «Probar aviso» para ver el diagnóstico.",
         tipo: "error",
       });
     }
   };
 
   const probarAvisoDispositivo = async (): Promise<void> => {
+    // En escritorio (especialmente macOS), disparamos también un banner nativo directo con tag único
+    // si Web Push falla, y verificamos la entrega real a este dispositivo concreto.
     const remoto = await probarPushRemoto();
     if (remoto.ok) {
       setToast({
@@ -456,14 +811,14 @@ export function CalendarPage() {
 
     const okLocal = await mostrarNotificacionDispositivo(
       "CalendarAppio · Aviso local",
-      "El aviso local funciona, pero el push en segundo plano requiere desplegar la función de Supabase.",
-      "calendarappio-test",
+      "Los avisos con la pestaña abierta funcionan en este dispositivo.",
+      `calendarappio-test-${Date.now()}`,
     );
     setToast({
       mensaje: okLocal
-        ? `Aviso local enviado. Push en segundo plano: ${remoto.detalle}`
+        ? `Aviso local enviado. Segundo plano: ${remoto.detalle}`
         : remoto.detalle,
-      tipo: "error",
+      tipo: okLocal ? "exito" : "error",
     });
   };
   const abrirDia = (fecha: ISODate, asignaturaId: string | null = null): void => { setAsignaturaInicial(asignaturaId); setDia(fecha); };
@@ -634,6 +989,7 @@ export function CalendarPage() {
           setPerfil((actual) => ({ ...actual, ...cambios }));
           setToast({ mensaje: "Perfil actualizado.", tipo: "exito" });
         }}
+        onCompartir={() => void compartirApp()}
         textoBusqueda={filtros.texto}
         onTextoBusqueda={filtros.setTexto}
       />
@@ -664,38 +1020,26 @@ export function CalendarPage() {
             <span className="mobile-brand-name">CalendarAppio</span>
           </div>
           <div className="header-right-actions">
-            {(push.estado === "inactivo" || push.estado === "bloqueado") && (
-              <button
-                type="button"
-                className="push-cta"
-                onClick={() => void solicitarPermisoAvisos()}
-                title={
-                  push.estado === "bloqueado"
-                    ? "Notificaciones bloqueadas: revisa los permisos del navegador"
-                    : "Permitir notificaciones en este dispositivo"
-                }
-              >
-                <Icon name="bell" size={14} />
-                <span>{push.estado === "bloqueado" ? "Desbloquear avisos" : "Activar avisos"}</span>
-              </button>
-            )}
             <button
               type="button"
-              className="share-header-btn"
-              onClick={() => void compartirApp()}
-              title="Compartir enlace de CalendarAppio"
-              aria-label="Compartir aplicación"
+              className="ics-header-btn"
+              onClick={() => setModalCalendarioEscolar(true)}
+              title="Sincronizar o importar calendario (.ics)"
             >
-              <Icon name="share" size={16} />
+              <Icon name="calendar" size={14} />
+              <span>Sincronizar .ics</span>
             </button>
             <NotificationPanel
               tareas={tareasApi.tareas}
               recordatorios={recordatorios}
+              asignaturas={asigApi.asignaturas}
               mapaTipos={filtros.mapaTipos}
               estado={push.estado}
               onActivate={() => void solicitarPermisoAvisos()}
               onTest={() => void probarAvisoDispositivo()}
               onSelect={(t) => { cal.setAncla(t.fecha); abrirDia(t.fecha); }}
+              onToggleTarea={(t) => void tareasApi.toggle(t)}
+              onToggleRecordatorio={(id) => actualizarRecordatorio(id, { hecho: true })}
               onSelectRecordatorio={() => setSeccion("recordatorios")}
             />
             <div className="theme-pill desktop-theme-pill" aria-label="Apariencia">
@@ -1089,7 +1433,6 @@ export function CalendarPage() {
             <button type="button" className={seccion === "horario" ? "on" : ""} onClick={() => { setSeccion("horario"); setMenuMovil(false); }}><Icon name="clock" />Horario semanal</button>
             <button type="button" className={seccion === "recordatorios" ? "on" : ""} onClick={() => { setSeccion("recordatorios"); setMenuMovil(false); }}><Icon name="bell" />Recordatorios</button>
             <button type="button" className={seccion === "notas" ? "on" : ""} onClick={() => { setSeccion("notas"); setMenuMovil(false); }}><Icon name="note" />Bloc de notas</button>
-            <button type="button" className="mobile-menu-share-btn" onClick={() => { void compartirApp(); setMenuMovil(false); }}><Icon name="share" />Compartir enlace</button>
           </div>
 
           <hr className="mobile-drawer-divider" />
@@ -1320,7 +1663,23 @@ export function CalendarPage() {
                 <Icon name="pencil" size={14} />
               </span>
             </button>
-            <button type="button" className="mobile-logout" onClick={() => void salir()}><Icon name="logout" />Cerrar sesión</button>
+            <div className="mobile-account-actions">
+              <button
+                type="button"
+                className="mobile-share-account"
+                onClick={() => {
+                  void compartirApp();
+                  setMenuMovil(false);
+                }}
+              >
+                <Icon name="share" size={16} />
+                <span>Compartir app</span>
+              </button>
+              <button type="button" className="mobile-logout" onClick={() => void salir()}>
+                <Icon name="logout" size={16} />
+                <span>Cerrar sesión</span>
+              </button>
+            </div>
           </div>
         </div>
       </nav>
@@ -1368,7 +1727,7 @@ export function CalendarPage() {
         vistaInicial={vistaCategorias}
       />
 
-      <SectionsModal
+              <SectionsModal
         abierto={modalSecciones}
         onCerrar={() => setModalSecciones(false)}
         categorias={categorias}
@@ -1379,6 +1738,30 @@ export function CalendarPage() {
         onBorrarCategoria={borrarCategoria}
         onReorderCategorias={reordenarCategorias}
         editarSeccionId={seccionEditarId}
+      />
+
+      <SchoolCalendarModal
+        abierto={modalCalendarioEscolar}
+        onCerrar={() => setModalCalendarioEscolar(false)}
+        config={calendarioExterno}
+        sincronizando={sincronizandoIcs}
+        totalEventosEscolares={
+          tareasApi.tareas.filter((t) => Boolean(t.externalUid || t.externalData) && t.tipo !== "festivo").length
+        }
+        totalFestivosCargados={tareasApi.tareas.filter((t) => t.tipo === "festivo").length}
+        carpetaVinculada={carpetaIcsVinculada}
+        permisoCarpetaConcedido={permisoCarpetaIcs}
+        ultimaLecturaCarpeta={ultimaLecturaCarpetaIcs}
+        mensajeEstado={mensajeEstadoIcs}
+        onGuardarYSincronizarUrl={guardarYSincronizarUrlIcs}
+        onCambiarIntervaloAutoSync={cambiarIntervaloAutoSync}
+        onCambiarFiltroDamAsix={cambiarFiltroDamAsix}
+        onImportarArchivo={importarArchivoIcs}
+        onCargarFestivosEscolares={cargarFestivosEscolares}
+        onVincularCarpeta={vincularCarpetaEscolar}
+        onDesvincularCarpeta={desvincularCarpetaEscolar}
+        onReactivarPermisoCarpeta={reactivarPermisoCarpetaEscolar}
+        onIniciarDescargaNavegador={activarEscuchaRapidaDescarga}
       />
 
       <Dialog abierto={editandoPerfil} titulo="Tu perfil" onCerrar={() => setEditandoPerfil(false)}>

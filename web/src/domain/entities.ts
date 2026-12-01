@@ -125,6 +125,34 @@ export function siguienteColorFiltro(prefs: PreferenciasFiltros): string {
 
 export const tipoLabel = (t: TipoTarea): string => TIPOS.find((x) => x.value === t)?.label ?? t;
 
+export interface EnlaceEventoExterno {
+  etiqueta: string;
+  url: string;
+}
+
+export interface DatosEventoExterno {
+  uid: string;
+  fuente: "sallenet" | "ics";
+  cursoOrigen: string | null;
+  ubicacion: string | null;
+  enlaceEvento: string | null;
+  enlaces: EnlaceEventoExterno[];
+  fechaFin: ISODate | null;
+  horaFin: string | null;
+  todoElDia: boolean;
+  ultimaModificacion: string | null;
+}
+
+export interface ConfigCalendarioExterno {
+  url: string;
+  nombre: string;
+  autoSyncMinutos: number;
+  ultimaSincronizacion: string | null;
+  totalImportados: number;
+  bloqueadoCloudflare?: boolean;
+  excluirDamAsix?: boolean;
+}
+
 export interface Asignatura { id: string; nombre: string; color: string; orden: number }
 export interface Tarea {
   id: string;
@@ -135,9 +163,15 @@ export interface Tarea {
   hora: string | null; // HH:MM; null = tarea sin hora concreta
   hecha: boolean;
   asignaturaId: string | null; // null = recordatorio general, sin asignatura
+  externalUid?: string | null;
+  externalData?: DatosEventoExterno | null;
 }
 export type NuevaTarea = Omit<Tarea, "id" | "hecha" | "descripcion"> & { descripcion?: string | null };
-export type TareaEditable = Pick<Tarea, "titulo" | "tipo" | "fecha" | "hora" | "asignaturaId"> & { descripcion?: string | null };
+export type TareaEditable = Pick<Tarea, "titulo" | "tipo" | "fecha" | "hora" | "asignaturaId"> & {
+  descripcion?: string | null;
+  externalUid?: string | null;
+  externalData?: DatosEventoExterno | null;
+};
 export type NuevaAsignatura = Omit<Asignatura, "id" | "orden">;
 
 export interface ClaseSemanal {

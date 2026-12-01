@@ -5,9 +5,39 @@ import { mostrarNotificacionDispositivo } from "./local-notifier";
 const VAPID_PUBLICA = import.meta.env.VITE_VAPID_PUBLIC_KEY;
 const vapidValida = (): boolean => /^[A-Za-z0-9_-]{80,}$/.test(VAPID_PUBLICA ?? "");
 
-const soportadoLocal = (): boolean => "Notification" in window;
+/**
+ * Algunos navegadores Chromium sin servicios de Google (p. ej. visor integrado, Brave sin Google Services
+ * o Chromium puro) exponen `window.PushManager`, pero rechazan `subscribe()` con
+ * `AbortError: Registration failed - push service not available`. En ese caso activamos limpiamente
+ * las notificaciones nativas locales sin lanzar error al usuario.
+ */
+let pushServicioRemotoNoDisponible = false;
+
+function esErrorServicioPushNoDisponible(e: unknown): boolean {
+  const msg = e instanceof Error ? e.message.toLowerCase() : String(e ?? "").toLowerCase();
+  return (
+    msg.includes("push service not available") ||
+    msg.includes("push service error") ||
+    msg.includes("registration failed")
+  );
+}
+
+const soportadoLocal = (): boolean => typeof window !== "undefined" && "Notification" in window;
 const soportadoPushRemoto = (): boolean =>
-  "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && vapidValida();
+  !pushServicioRemotoNoDisponible &&
+  typeof window !== "undefined" &&
+  "serviceWorker" in navigator &&
+  "PushManager" in window &&
+  "Notification" in window &&
+  vapidValida();
+
+const esMacOS = (): boolean =>
+  typeof navigator !== "undefined" && /Macintosh|Mac OS X/i.test(navigator.userAgent) && navigator.maxTouchPoints <= 1;
+
+const esIOS = (): boolean =>
+  typeof navigator !== "undefined" &&
+  (/iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
 
 function base64UrlABytes(s: string): Uint8Array<ArrayBuffer> {
   const raw = atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "="));
@@ -28,8 +58,37 @@ function mismaClaveVapid(sub: PushSubscription, clavePublica: string): boolean {
   return true;
 }
 
+async function esperarServiceWorker(timeoutMs = 2500): Promise<ServiceWorkerRegistration | null> {
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return null;
+  try {
+    void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    return await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), timeoutMs)),
+    ]);
+  } catch {
+    return null;
+  }
+}
+
 export function registrarServiceWorker(): void {
-  if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js");
+  if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+    void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+  }
+}
+
+async function guardarSuscripcionUsuario(userId: string, sub: PushSubscription): Promise<boolean> {
+  const { endpoint, keys } = sub.toJSON();
+  if (!endpoint || !keys?.p256dh || !keys.auth) return false;
+
+  const { error } = await supabase
+    .from("push_subscriptions")
+    .upsert(
+      { user_id: userId, endpoint, p256dh: keys.p256dh, auth: keys.auth },
+      { onConflict: "user_id,endpoint" },
+    );
+
+  return !error;
 }
 
 export async function estadoPush(): Promise<EstadoPush> {
@@ -37,13 +96,14 @@ export async function estadoPush(): Promise<EstadoPush> {
   if (Notification.permission === "denied") return "bloqueado";
   if (Notification.permission === "granted") {
     if (soportadoPushRemoto()) {
+      const reg = await esperarServiceWorker();
+      if (!reg) return "activo";
       try {
-        const reg = await navigator.serviceWorker.ready;
         const sub = await reg.pushManager.getSubscription();
-        if (sub) return "activo";
+        if (sub && mismaClaveVapid(sub, VAPID_PUBLICA)) return "activo";
         return "inactivo";
       } catch {
-        return "inactivo";
+        return "activo";
       }
     }
     return "activo";
@@ -51,34 +111,66 @@ export async function estadoPush(): Promise<EstadoPush> {
   return "inactivo";
 }
 
-async function guardarSuscripcionUsuario(userId: string, sub: PushSubscription): Promise<boolean> {
-  const { endpoint, keys } = sub.toJSON();
-  if (!endpoint || !keys?.p256dh || !keys.auth) return false;
+/**
+ * Sincroniza silenciosamente en segundo plano una suscripción existente con Supabase cuando ya hay permiso concedido,
+ * sin invocar `requestPermission()` fuera de un gesto del usuario.
+ */
+export async function sincronizarSuscripcionPush(): Promise<EstadoPush> {
+  if (!soportadoLocal()) return "no-soportado";
+  if (Notification.permission === "denied") return "bloqueado";
+  if (Notification.permission !== "granted") return "inactivo";
+  if (!soportadoPushRemoto()) return "activo";
 
-  const { data: propia } = await supabase
-    .from("push_subscriptions")
-    .select("id")
-    .eq("endpoint", endpoint)
-    .maybeSingle();
+  const reg = await esperarServiceWorker();
+  if (!reg) return "activo";
 
-  if (propia?.id) {
-    const { error } = await supabase
-      .from("push_subscriptions")
-      .update({ p256dh: keys.p256dh, auth: keys.auth })
-      .eq("id", propia.id);
-    return !error;
+  try {
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && !mismaClaveVapid(sub, VAPID_PUBLICA)) {
+      try {
+        await supabase.from("push_subscriptions").delete().eq("endpoint", sub.endpoint);
+      } catch {
+        /* ignore */
+      }
+      await sub.unsubscribe().catch(() => false);
+      sub = null;
+    }
+
+    if (!sub) {
+      try {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: base64UrlABytes(VAPID_PUBLICA),
+        });
+      } catch (err) {
+        if (esErrorServicioPushNoDisponible(err)) {
+          pushServicioRemotoNoDisponible = true;
+          return "activo";
+        }
+        return "inactivo";
+      }
+    }
+
+    if (typeof navigator === "undefined" || navigator.onLine) {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user?.id) {
+        await guardarSuscripcionUsuario(session.user.id, sub);
+      }
+    }
+    return "activo";
+  } catch {
+    return "activo";
   }
-
-  const { error } = await supabase
-    .from("push_subscriptions")
-    .insert({ user_id: userId, endpoint, p256dh: keys.p256dh, auth: keys.auth });
-
-  return !error;
 }
 
-/** Pide permiso, muestra confirmación nativa en el dispositivo y registra Web Push en la BD. */
-export async function activarPush(): Promise<EstadoPush> {
+/**
+ * Pide permiso directamente dentro del clic del usuario, crea la suscripción Web Push si el navegador
+ * dispone de servicio Push (o degrada limpiamente a notificaciones nativas locales si no lo incluye)
+ * y la guarda en Supabase.
+ */
+export async function activarPush(silencioso = false): Promise<EstadoPush> {
   if (!soportadoLocal()) return "no-soportado";
+
   const yaTeniaPermiso = Notification.permission === "granted";
   const permiso = yaTeniaPermiso
     ? "granted"
@@ -92,31 +184,23 @@ export async function activarPush(): Promise<EstadoPush> {
           resolve(Notification.permission);
         }
       });
-  if (permiso !== "granted") return estadoPush();
 
-  if (!yaTeniaPermiso) {
-    void mostrarNotificacionDispositivo(
-      "CalendarAppio · Avisos activados",
-      "Recibirás alertas en este dispositivo para tus tareas y recordatorios.",
-      "calendarappio-welcome",
-    );
+  if (permiso !== "granted") {
+    return permiso === "denied" ? "bloqueado" : "inactivo";
   }
 
-  if (soportadoPushRemoto() && (typeof navigator === "undefined" || navigator.onLine)) {
-    try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const userId = session?.user?.id;
-      if (userId) {
-        const reg = await navigator.serviceWorker.ready;
+  let subActiva: PushSubscription | null = null;
+
+  if (soportadoPushRemoto()) {
+    const reg = await esperarServiceWorker(3500);
+    if (reg) {
+      try {
         let sub = await reg.pushManager.getSubscription();
         if (sub && !mismaClaveVapid(sub, VAPID_PUBLICA)) {
-          try {
-            await supabase.from("push_subscriptions").delete().eq("endpoint", sub.endpoint);
-          } catch {
-            /* ignore */
-          }
+          const viejoEndpoint = sub.endpoint;
           await sub.unsubscribe().catch(() => false);
           sub = null;
+          void supabase.from("push_subscriptions").delete().eq("endpoint", viejoEndpoint);
         }
         if (!sub) {
           sub = await reg.pushManager.subscribe({
@@ -124,46 +208,61 @@ export async function activarPush(): Promise<EstadoPush> {
             applicationServerKey: base64UrlABytes(VAPID_PUBLICA),
           });
         }
+        subActiva = sub;
 
-        const guardado = await guardarSuscripcionUsuario(userId, sub);
-        if (!guardado) {
-          try {
-            await sub.unsubscribe();
-            const nuevaSub = await reg.pushManager.subscribe({
-              userVisibleOnly: true,
-              applicationServerKey: base64UrlABytes(VAPID_PUBLICA),
-            });
-            await guardarSuscripcionUsuario(userId, nuevaSub);
-          } catch {
-            // Mantenemos el permiso local si el push remoto falló temporalmente
+        if ((typeof navigator === "undefined" || navigator.onLine) && subActiva) {
+          const { data: { session } } = await supabase.auth.getSession();
+          const userId = session?.user?.id;
+          if (userId) {
+            const guardado = await guardarSuscripcionUsuario(userId, subActiva);
+            if (!guardado) {
+              await subActiva.unsubscribe().catch(() => false);
+              subActiva = await reg.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: base64UrlABytes(VAPID_PUBLICA),
+              });
+              await guardarSuscripcionUsuario(userId, subActiva);
+            }
           }
         }
+      } catch (err) {
+        if (esErrorServicioPushNoDisponible(err)) {
+          pushServicioRemotoNoDisponible = true;
+        }
       }
-    } catch {
-      // Si falla la suscripción remota (ej. offline), el permiso local ya queda activo
     }
   }
 
+  if (!silencioso) {
+    void mostrarNotificacionDispositivo(
+      "CalendarAppio · Avisos activados",
+      "Recibirás avisos individuales 1 semana antes, 3 días antes, 24 h antes, 30 min antes y a la hora.",
+      `calendarappio-welcome-${Date.now()}`,
+    );
+  }
+
+  if (!pushServicioRemotoNoDisponible && soportadoPushRemoto() && !subActiva) {
+    return "activo";
+  }
   return "activo";
 }
 
 let ultimoDisparoInmediato = 0;
 
 /**
- * Envía de inmediato las notificaciones pendientes del usuario a sus demás dispositivos
- * (p. ej. móvil con la app cerrada) llamando a la Edge Function autenticada con su sesión.
+ * Solicita al servidor evaluar si algún evento acaba de entrar en su ventana progresiva de aviso.
  */
 export async function dispararPushInmediato(): Promise<void> {
   if (typeof navigator !== "undefined" && !navigator.onLine) return;
   const ahora = Date.now();
-  if (ahora - ultimoDisparoInmediato < 1500) return;
+  if (ahora - ultimoDisparoInmediato < 2000) return;
   ultimoDisparoInmediato = ahora;
   try {
     const { data: { session } } = await supabase.auth.getSession();
     if (!session?.access_token) return;
     await supabase.functions.invoke("enviar-avisos", { body: { modo: "inmediato" } });
   } catch {
-    // Si falla (sin red o función no desplegada), no interrumpe la UX local
+    // No interrumpe la UX local si no hay red
   }
 }
 
@@ -172,51 +271,113 @@ export interface ResultadoPruebaPush {
   detalle: string;
 }
 
-/** Envía una notificación Web Push real desde el servidor para verificar recepción con la app cerrada. */
+/** Envía una notificación Web Push real verificando específicamente el endpoint de este dispositivo. */
 export async function probarPushRemoto(): Promise<ResultadoPruebaPush> {
-  if (typeof navigator !== "undefined" && !navigator.onLine) {
-    return { ok: false, detalle: "Sin conexión a internet para probar el envío push remoto." };
-  }
-  try {
-    await activarPush();
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session?.access_token) {
-      return { ok: false, detalle: "Inicia sesión para probar el envío push." };
-    }
-    const { data, error } = await supabase.functions.invoke("enviar-avisos", {
-      body: { modo: "prueba" },
-    });
-    if (error) {
-      const msg = error.message ?? "";
-      if (msg.includes("404") || msg.toLowerCase().includes("not found") || msg.includes("Failed to send a request")) {
-        return {
-          ok: false,
-          detalle: "La función 'enviar-avisos' aún no está desplegada en Supabase (404).",
-        };
-      }
-      return { ok: false, detalle: `Error al contactar con el servidor push: ${msg}` };
-    }
-    const res = data as { ok?: boolean; enviadas?: number; suscripciones?: number; error?: string } | null;
-    if (res?.ok && (res.enviadas ?? 0) > 0) {
-      return {
-        ok: true,
-        detalle: `Push real enviado a ${res.enviadas} dispositivo${res.enviadas === 1 ? "" : "s"}.`,
-      };
-    }
-    if (res && res.suscripciones === 0) {
+  if (!soportadoLocal()) {
+    if (esIOS()) {
       return {
         ok: false,
-        detalle: "No hay ningún dispositivo suscrito en push_subscriptions. Pulsa «Activar avisos» en este dispositivo.",
+        detalle: "En iPhone/iPad pulsa Compartir → «Añadir a pantalla de inicio» y abre la app desde el icono.",
       };
     }
     return {
       ok: false,
-      detalle: res?.error || "El servidor no pudo entregar el push (revisa claves VAPID en Supabase).",
+      detalle: "Este navegador no soporta notificaciones del sistema. Ábrelo en Safari o Google Chrome.",
+    };
+  }
+
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    return { ok: false, detalle: "Sin conexión a internet para probar el envío push remoto." };
+  }
+
+  try {
+    const estado = await activarPush(true);
+    if (estado === "bloqueado") {
+      return {
+        ok: false,
+        detalle: esMacOS()
+          ? "Permiso bloqueado. Actívalo en el icono de la barra de direcciones y en Ajustes del Sistema → Notificaciones."
+          : "Permiso bloqueado en el navegador. Actívalo en los ajustes del sitio.",
+      };
+    }
+
+    if (pushServicioRemotoNoDisponible) {
+      return {
+        ok: false,
+        detalle:
+          "Este navegador (p. ej. visor integrado o Brave sin Google Services) no incluye servicio Web Push en segundo plano. Ábrelo en Google Chrome o Safari estándar para recibir avisos también con la app cerrada.",
+      };
+    }
+
+    if (!soportadoPushRemoto()) {
+      return {
+        ok: false,
+        detalle: esMacOS()
+          ? "Este navegador solo permite avisos con la pestaña abierta. Usa Safari o Google Chrome para avisos con la app cerrada."
+          : "Este navegador no soporta Web Push en segundo plano.",
+      };
+    }
+
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token || !session.user?.id) {
+      return { ok: false, detalle: "Inicia sesión para probar el envío push." };
+    }
+
+    const reg = await esperarServiceWorker(3000);
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    if (!sub?.endpoint) {
+      return {
+        ok: false,
+        detalle: esMacOS()
+          ? "Este navegador no generó suscripción Web Push. Usa Google Chrome o Safari («Archivo → Añadir al Dock») y revisa Ajustes del Sistema → Notificaciones."
+          : "No se pudo registrar la suscripción Web Push en este dispositivo.",
+      };
+    }
+
+    const guardado = await guardarSuscripcionUsuario(session.user.id, sub);
+    if (!guardado) {
+      return {
+        ok: false,
+        detalle: "No se pudo guardar la suscripción de este dispositivo en la nube.",
+      };
+    }
+
+    const { data, error } = await supabase.functions.invoke("enviar-avisos", {
+      body: { modo: "prueba", endpoint: sub.endpoint },
+    });
+
+    if (error) {
+      const msg = error.message ?? "";
+      return { ok: false, detalle: `Error al contactar con el servidor push: ${msg}` };
+    }
+
+    const res = data as {
+      ok?: boolean;
+      enviadas?: number;
+      suscripciones?: number;
+      enviadoAEsteDispositivo?: boolean;
+      error?: string;
+    } | null;
+
+    if (res?.enviadoAEsteDispositivo || (res?.ok && (res.enviadas ?? 0) > 0 && res.enviadoAEsteDispositivo !== false)) {
+      return {
+        ok: true,
+        detalle: esMacOS()
+          ? "Aviso enviado a este Mac. Si no ves el banner arriba a la derecha, activa tu navegador en Ajustes del Sistema → Notificaciones y revisa No molestar."
+          : "Notificación de prueba enviada correctamente a este dispositivo.",
+      };
+    }
+
+    return {
+      ok: false,
+      detalle:
+        res?.error ||
+        "El servidor no pudo entregar el push a este dispositivo. Pulsa «Probar» de nuevo en Chrome o Safari.",
     };
   } catch (e) {
     return {
       ok: false,
-      detalle: e instanceof Error ? e.message : "Error desconocido al probar push remoto.",
+      detalle: e instanceof Error ? e.message : "Error al probar las notificaciones en este dispositivo.",
     };
   }
 }

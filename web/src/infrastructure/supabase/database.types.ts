@@ -1,5 +1,4 @@
-
-// Refleja supabase/migrations/0001_init.sql. Se puede regenerar con `supabase gen types typescript`.
+// Refleja supabase/migrations/0001_init.sql .. 0010_calendario_externo_ics.sql.
 export type Database = {
   public: {
     Tables: {
@@ -10,9 +9,48 @@ export type Database = {
         Relationships: [];
       };
       tareas: {
-        Row: { id: string; user_id: string; asignatura_id: string | null; titulo: string; descripcion: string | null; tipo: string; fecha: string; hora: string | null; hecha: boolean; created_at: string };
-        Insert: { id?: string; user_id?: string; asignatura_id?: string | null; titulo: string; descripcion?: string | null; tipo?: string; fecha: string; hora?: string | null; hecha?: boolean; created_at?: string };
-        Update: { id?: string; user_id?: string; asignatura_id?: string | null; titulo?: string; descripcion?: string | null; tipo?: string; fecha?: string; hora?: string | null; hecha?: boolean; created_at?: string };
+        Row: {
+          id: string;
+          user_id: string;
+          asignatura_id: string | null;
+          titulo: string;
+          descripcion: string | null;
+          tipo: string;
+          fecha: string;
+          hora: string | null;
+          hecha: boolean;
+          external_uid?: string | null;
+          external_data?: unknown;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id?: string;
+          asignatura_id?: string | null;
+          titulo: string;
+          descripcion?: string | null;
+          tipo?: string;
+          fecha: string;
+          hora?: string | null;
+          hecha?: boolean;
+          external_uid?: string | null;
+          external_data?: unknown;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          asignatura_id?: string | null;
+          titulo?: string;
+          descripcion?: string | null;
+          tipo?: string;
+          fecha?: string;
+          hora?: string | null;
+          hecha?: boolean;
+          external_uid?: string | null;
+          external_data?: unknown;
+          created_at?: string;
+        };
         Relationships: [];
       };
       push_subscriptions: {

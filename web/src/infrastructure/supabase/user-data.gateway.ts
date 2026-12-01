@@ -85,6 +85,7 @@ async function sincronizarEnSupabase(estado: AgendaCloudState): Promise<boolean>
             recordatorios: payload.recordatorios ?? [],
             notas_bloc: payload.notasBloc ?? [],
             colores_bloc: payload.coloresBloc ?? [],
+            ...(payload.calendarioExterno ? { calendario_externo: payload.calendarioExterno } : {}),
             updated_at: ahora,
           },
           { onConflict: "user_id" },
@@ -179,6 +180,9 @@ export const supabaseUserDataGateway: UserDataGateway = {
             recordatorios: fila.recordatorios,
             notasBloc: fila.notas_bloc,
             coloresBloc: fila.colores_bloc,
+            ...(fila.calendario_externo && Object.keys(fila.calendario_externo).length > 0
+              ? { calendarioExterno: fila.calendario_externo }
+              : {}),
             updatedAt: fila.updated_at,
           };
         } else if (esTablaNoEncontrada(error)) {

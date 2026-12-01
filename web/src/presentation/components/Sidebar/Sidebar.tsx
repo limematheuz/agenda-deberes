@@ -52,6 +52,7 @@ interface Props {
   onRemoveAsignatura?: (id: string) => Promise<void>;
   perfil: UserProfile;
   onGuardarPerfil: (cambios: Pick<UserProfile, "nombre" | "curso" | "color">) => void;
+  onCompartir?: () => void;
   textoBusqueda?: string;
   onTextoBusqueda?: (texto: string) => void;
 }
@@ -79,6 +80,7 @@ export function Sidebar({
   onRemoveAsignatura,
   perfil,
   onGuardarPerfil,
+  onCompartir,
   textoBusqueda = "",
   onTextoBusqueda,
 }: Props) {
@@ -444,6 +446,11 @@ export function Sidebar({
               <DropdownMenu.Item onSelect={abrirEditorPerfil}>
                 <Icon name="user" size={17} />Editar perfil
               </DropdownMenu.Item>
+              {onCompartir && (
+                <DropdownMenu.Item onSelect={onCompartir}>
+                  <Icon name="share" size={17} />Compartir CalendarAppio
+                </DropdownMenu.Item>
+              )}
               <DropdownMenu.Separator />
               <DropdownMenu.Item className="danger" onSelect={onSalir}>
                 <Icon name="logout" size={17} />Cerrar sesión

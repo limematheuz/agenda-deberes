@@ -29,6 +29,15 @@
 .task-detail .body { gap: 7px; grid-template-columns: minmax(0, 1fr); overflow: hidden; }
 .task-detail .titulo { font-size: 15px; font-weight: 750; }
 .task-description { margin: 0; color: var(--g700); font-size: 13px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+.task-origin-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 1px; }
+.task-origin-badge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 6px; background: rgba(14, 165, 233, 0.14); border: 1px solid rgba(14, 165, 233, 0.32); color: #0369a1; font-size: 10.5px; font-weight: 800; letter-spacing: 0.02em; text-transform: uppercase; }
+.task-origin-course { color: var(--g600); font-size: 11.5px; font-weight: 600; line-height: 1.3; word-break: break-word; }
+.task-external-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.task-link-pill.task-link-origin { background: rgba(14, 165, 233, 0.12); border-color: rgba(14, 165, 233, 0.36); color: #0369a1; font-weight: 700; }
+.task-link-pill.task-link-origin:hover { background: rgba(14, 165, 233, 0.22); }
+:root[data-theme="oscuro"] .task-origin-badge { background: rgba(56, 189, 248, 0.18); border-color: rgba(56, 189, 248, 0.35); color: #7dd3fc; }
+:root[data-theme="oscuro"] .task-origin-course { color: #a1a1aa; }
+:root[data-theme="oscuro"] .task-link-pill.task-link-origin { background: rgba(56, 189, 248, 0.16); border-color: rgba(56, 189, 248, 0.38); color: #7dd3fc; }
 .task-link-pill { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 1px 8px; margin: 1px 2px; border: 1px solid rgba(72, 123, 219, 0.28); border-radius: 999px; background: rgba(72, 123, 219, 0.08); color: #2b5fc7; font-size: 12px; font-weight: 600; text-decoration: none; vertical-align: baseline; transition: background .15s ease, border-color .15s ease; }
 .task-link-pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
 .task-link-pill:hover { background: rgba(72, 123, 219, 0.16); border-color: rgba(72, 123, 219, 0.45); text-decoration: underline; }
