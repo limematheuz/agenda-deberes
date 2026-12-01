@@ -504,6 +504,8 @@ function construirEventoDesdeProps(props: readonly PropiedadIcs[]): EventoIcsPar
       ubicacion: ubicacion || null,
       enlaceEvento: infoMoodle.enlace,
       enlaces,
+      fechaOficial: inicio.fecha,
+      horaOficial: inicio.hora,
       fechaFin,
       horaFin,
       todoElDia: inicio.todoElDia,

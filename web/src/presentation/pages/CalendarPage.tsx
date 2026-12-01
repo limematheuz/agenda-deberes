@@ -822,10 +822,32 @@ export function CalendarPage() {
     });
   };
   const abrirDia = (fecha: ISODate, asignaturaId: string | null = null): void => { setAsignaturaInicial(asignaturaId); setDia(fecha); };
+  const validarCambioTareaOficial = (tareaPrevia: { externalData?: { fechaOficial?: ISODate | null } | null; fecha: ISODate }, nuevaFecha: ISODate): void => {
+    const limiteOficial = tareaPrevia.externalData?.fechaOficial;
+    if (!limiteOficial || nuevaFecha === limiteOficial) return;
+    if (nuevaFecha > limiteOficial) {
+      setToast({
+        mensaje: `Aviso: has movido la tarea después de su entrega oficial (${limiteOficial}). En Sallenet la fecha oficial no cambia.`,
+        tipo: "error",
+      });
+    } else {
+      setToast({
+        mensaje: `Planificada antes de la entrega oficial (${limiteOficial}). Solo cambia en tu agenda, no en Sallenet.`,
+        tipo: "exito",
+      });
+    }
+  };
+  const actualizarTareaConValidacion = async (id: string, cambios: Parameters<typeof tareasApi.update>[1]): Promise<void> => {
+    const previa = tareasApi.tareas.find((x) => x.id === id);
+    await tareasApi.update(id, cambios);
+    if (previa && cambios.fecha !== previa.fecha) {
+      validarCambioTareaOficial(previa, cambios.fecha);
+    }
+  };
   const moverTarea = (id: string, fecha: ISODate, hora?: string | null): void => {
     const tarea = tareasApi.tareas.find((actual) => actual.id === id);
     if (!tarea) return;
-    void tareasApi.update(id, { titulo: tarea.titulo, descripcion: tarea.descripcion, tipo: tarea.tipo, asignaturaId: tarea.asignaturaId, fecha, hora: hora === undefined ? tarea.hora : hora });
+    void actualizarTareaConValidacion(id, { titulo: tarea.titulo, descripcion: tarea.descripcion, tipo: tarea.tipo, asignaturaId: tarea.asignaturaId, fecha, hora: hora === undefined ? tarea.hora : hora });
   };
   const tipoCreacionActiva =
     filtros.tipo !== "todos" && filtros.mapaTipos.has(filtros.tipo)
@@ -1698,7 +1720,7 @@ export function CalendarPage() {
             tipoInicial={filtros.tipo !== "todos" ? filtros.tipo : null}
             onAdd={tareasApi.add}
             onToggle={tareasApi.toggle}
-            onUpdate={tareasApi.update}
+            onUpdate={actualizarTareaConValidacion}
             onRemove={tareasApi.remove}
             asignaturaInicial={asignaturaInicial}
           />

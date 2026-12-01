@@ -258,11 +258,23 @@ export async function sincronizarTextosIcs(
       continue;
     }
 
+    // Si el alumno adelantó/movió la tarea en su agenda personal pero el profesor NO cambió
+    // la fecha oficial en Sallenet, respetamos la fecha personal del alumno.
+    const fechaOficialPrevia = existente.externalData?.fechaOficial ?? existente.fecha;
+    const horaOficialPrevia =
+      existente.externalData?.horaOficial !== undefined ? existente.externalData.horaOficial : existente.hora;
+    const profesorCambioFecha = fechaOficialPrevia !== ev.fecha;
+    const profesorCambioHora =
+      (horaOficialPrevia ? horaOficialPrevia.slice(0, 5) : null) !== (ev.hora ? ev.hora.slice(0, 5) : null);
+
+    const fechaDestino = profesorCambioFecha ? ev.fecha : existente.fecha;
+    const horaDestino = profesorCambioHora ? ev.hora : existente.hora;
+
     const cambioDatos =
       existente.titulo !== ev.titulo ||
       (existente.descripcion ?? null) !== (ev.descripcion ?? null) ||
-      existente.fecha !== ev.fecha ||
-      (existente.hora ? existente.hora.slice(0, 5) : null) !== (ev.hora ? ev.hora.slice(0, 5) : null) ||
+      existente.fecha !== fechaDestino ||
+      (existente.hora ? existente.hora.slice(0, 5) : null) !== (horaDestino ? horaDestino.slice(0, 5) : null) ||
       existente.asignaturaId !== asignaturaFinal ||
       existente.externalUid !== ev.uid ||
       JSON.stringify(existente.externalData ?? null) !== JSON.stringify(ev.externalData);
@@ -272,8 +284,8 @@ export async function sincronizarTextosIcs(
         titulo: ev.titulo,
         descripcion: ev.descripcion,
         tipo: tipoFinal,
-        fecha: ev.fecha,
-        hora: ev.hora,
+        fecha: fechaDestino,
+        hora: horaDestino,
         asignaturaId: asignaturaFinal,
         externalUid: ev.uid,
         externalData: ev.externalData,

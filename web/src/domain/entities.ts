@@ -137,6 +137,8 @@ export interface DatosEventoExterno {
   ubicacion: string | null;
   enlaceEvento: string | null;
   enlaces: EnlaceEventoExterno[];
+  fechaOficial?: ISODate | null;
+  horaOficial?: string | null;
   fechaFin: ISODate | null;
   horaFin: string | null;
   todoElDia: boolean;

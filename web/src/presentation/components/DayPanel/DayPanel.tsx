@@ -281,6 +281,12 @@ export function DayPanel({
                       t.externalData?.todoElDia && <span>Todo el día</span>
                     )}
                     {t.externalData?.ubicacion && <span>📍 {t.externalData.ubicacion}</span>}
+                    {t.externalData?.fechaOficial && t.externalData.fechaOficial !== t.fecha && (
+                      <span className="task-official-deadline">
+                        Entrega oficial: {fechaLarga(t.externalData.fechaOficial)}
+                        {t.externalData.horaOficial ? ` (${t.externalData.horaOficial.slice(0, 5)})` : ""}
+                      </span>
+                    )}
                   </span>
                   <span className="chips">
                     <span className={`chip tipo-${t.tipo}`} style={{ "--task-tag": colorTipo } as CSSProperties}>{etiquetaTipo}</span>
