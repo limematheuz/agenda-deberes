@@ -14,6 +14,13 @@ import { NotificationPanel } from "../components/NotificationPanel/NotificationP
 import { NotesSection, RemindersSection } from "../components/RemindersSection/RemindersSection";
 import { SchoolCalendarModal } from "../components/SchoolCalendarModal/SchoolCalendarModal";
 import {
+  detectarExtensionInstaladaDOM,
+  enviarConfiguracionAExtension,
+  forzarSincronizacionExtension,
+  solicitarEstadoExtension,
+  type EstadoExtensionAutoSync,
+} from "../../infrastructure/ical/extension-bridge";
+import {
   desvincularCarpetaIcs,
   importarFestivosEscolaresBarcelona,
   limpiarTareasImportadasYDuplicadas,
@@ -122,6 +129,13 @@ export function CalendarPage() {
   const [carpetaIcsVinculada, setCarpetaIcsVinculada] = useState<string | null>(null);
   const [permisoCarpetaIcs, setPermisoCarpetaIcs] = useState<boolean>(true);
   const [ultimaLecturaCarpetaIcs, setUltimaLecturaCarpetaIcs] = useState<string | null>(null);
+  const [extensionAutoSync, setExtensionAutoSync] = useState<EstadoExtensionAutoSync>(() => ({
+    conectada: detectarExtensionInstaladaDOM(),
+    version: null,
+    ultimaRevision: null,
+    estado: "idle",
+    mensaje: null,
+  }));
   const [mensajeEstadoIcs, setMensajeEstadoIcs] = useState<{
     texto: string;
     tipo: "info" | "exito" | "alerta";
@@ -426,8 +440,9 @@ export function CalendarPage() {
         setCalendarioExterno((actual) => ({ ...actual, bloqueadoCloudflare: true }));
         if (!silencioso) {
           setMensajeEstadoIcs({
-            texto:
-              "Enlace guardado en tu cuenta privada. Usa el botón «Paso 1: Descargar archivo actualizado de Sallenet» y luego súbelo debajo.",
+            texto: extensionAutoSync.conectada
+              ? "Enlace guardado y enviado a la extensión de Chrome: ahora actualizará tus tareas sola cada pocos minutos."
+              : "Enlace guardado. Instala arriba la extensión Auto-Sync de Chrome para que tus tareas se actualicen solas cada 1 o 2 minutos sin descargar archivos.",
             tipo: "info",
           });
         }
@@ -688,6 +703,94 @@ export function CalendarPage() {
       window.removeEventListener("focus", onFocus);
     };
   }, [cloudCargado, carpetaIcsVinculada, calendarioExterno.autoSyncMinutos]);
+
+  // Puente automático con la extensión de Chrome (CalendarAppio Auto-Sync):
+  // Recibe actualizaciones cada 1–2 min sin descargar archivos y envía automáticamente la URL + sesión.
+  useEffect(() => {
+    const onExtMessage = (event: MessageEvent): void => {
+      if (event.source !== window || event.origin !== window.location.origin) return;
+      const data = event.data as Record<string, unknown> | null;
+      if (!data || data.source !== "calendarappio-extension") return;
+
+      if (data.type === "EXT_READY") {
+        const st = (data.state as Record<string, unknown> | undefined) ?? {};
+        setExtensionAutoSync({
+          conectada: true,
+          version: typeof data.version === "string" ? data.version : "1.0.0",
+          ultimaRevision: typeof st.lastSyncAt === "string" ? st.lastSyncAt : null,
+          estado: (st.lastStatus as EstadoExtensionAutoSync["estado"]) || "ok",
+          mensaje: typeof st.lastMessage === "string" ? st.lastMessage : null,
+        });
+        return;
+      }
+
+      if (data.type === "EXT_STATUS") {
+        const st = (data.state as Record<string, unknown> | undefined) ?? {};
+        setExtensionAutoSync((prev) => ({
+          conectada: true,
+          version: prev.version ?? "1.0.0",
+          ultimaRevision: typeof st.lastSyncAt === "string" ? st.lastSyncAt : prev.ultimaRevision,
+          estado: (st.lastStatus as EstadoExtensionAutoSync["estado"]) || (st.status as EstadoExtensionAutoSync["estado"]) || prev.estado,
+          mensaje:
+            typeof st.lastMessage === "string"
+              ? st.lastMessage
+              : typeof st.message === "string"
+                ? st.message
+                : prev.mensaje,
+        }));
+        return;
+      }
+
+      if (data.type === "EXT_ICS_PAYLOAD") {
+        const feeds = Array.isArray(data.feeds) ? (data.feeds as string[]) : [];
+        const ahora = typeof data.lastSyncAt === "string" ? data.lastSyncAt : new Date().toISOString();
+        setExtensionAutoSync((prev) => ({
+          conectada: true,
+          version: prev.version ?? "1.0.0",
+          ultimaRevision: ahora,
+          estado: "ok",
+          mensaje: typeof data.message === "string" ? data.message : "Calendario escolar sincronizado al día.",
+        }));
+        setCalendarioExterno((actual) => ({ ...actual, ultimaSincronizacion: ahora }));
+
+        if (feeds.length > 0 && !syncIcsEnCursoRef.current) {
+          syncIcsEnCursoRef.current = true;
+          void sincronizarTextosIcs(feeds, depsIcsRef.current())
+            .then((res) => {
+              if (res.ok && (res.creados > 0 || res.actualizados > 0)) {
+                aplicarResultadoIcs(res, false);
+              } else {
+                void tareasApi.reload();
+              }
+            })
+            .finally(() => {
+              syncIcsEnCursoRef.current = false;
+            });
+        } else {
+          void tareasApi.reload();
+        }
+      }
+    };
+
+    window.addEventListener("message", onExtMessage);
+    solicitarEstadoExtension();
+    return () => window.removeEventListener("message", onExtMessage);
+  }, [tareasApi]);
+
+  useEffect(() => {
+    if (!cloudCargado) return;
+    void enviarConfiguracionAExtension({
+      icsUrl: calendarioExterno.url,
+      intervalMinutes: calendarioExterno.autoSyncMinutos || 2,
+      excluirDamAsix: calendarioExterno.excluirDamAsix ?? true,
+    });
+  }, [
+    cloudCargado,
+    extensionAutoSync.conectada,
+    calendarioExterno.url,
+    calendarioExterno.autoSyncMinutos,
+    calendarioExterno.excluirDamAsix,
+  ]);
 
   const crearRecordatorio = (nuevo: Omit<Recordatorio, "id" | "creadoEn" | "hecho">): void => {
     setRecordatorios((actual) => [
@@ -1061,10 +1164,14 @@ export function CalendarPage() {
               className="ics-header-btn"
               onClick={() => setModalCalendarioEscolar(true)}
               data-tip-pos="bottom"
-              data-tip="Importar o actualizar tareas desde un archivo .ics (por ejemplo de Sallenet) y gestionar festivos"
+              data-tip={
+                extensionAutoSync.conectada
+                  ? `Auto-sincronización activa cada ${calendarioExterno.autoSyncMinutos || 2} min con la extensión de Chrome`
+                  : "Configurar sincronización automática .ics o importar entregas escolares"
+              }
             >
               <Icon name="calendar" size={14} />
-              <span>Sincronizar .ics</span>
+              <span>{extensionAutoSync.conectada ? "Auto .ics activo" : "Sincronizar .ics"}</span>
             </button>
             <NotificationPanel
               tareas={tareasApi.tareas}
@@ -1786,6 +1893,12 @@ export function CalendarPage() {
           tareasApi.tareas.filter((t) => Boolean(t.externalUid || t.externalData) && t.tipo !== "festivo").length
         }
         totalFestivosCargados={tareasApi.tareas.filter((t) => t.tipo === "festivo").length}
+        extensionEstado={extensionAutoSync}
+        onForzarSyncExtension={() => {
+          setSincronizandoIcs(true);
+          forzarSincronizacionExtension();
+          window.setTimeout(() => setSincronizandoIcs(false), 1600);
+        }}
         carpetaVinculada={carpetaIcsVinculada}
         permisoCarpetaConcedido={permisoCarpetaIcs}
         ultimaLecturaCarpeta={ultimaLecturaCarpetaIcs}

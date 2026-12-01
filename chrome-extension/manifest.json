@@ -1,0 +1,48 @@
+{
+  "manifest_version": 3,
+  "name": "CalendarAppio · Auto-Sync (.ics)",
+  "version": "1.0.0",
+  "description": "Sincroniza automáticamente cada 1 o 2 minutos las entregas nuevas de tu escuela (.ics / Sallenet) con tu cuenta de CalendarAppio sin descargar archivos.",
+  "permissions": [
+    "alarms",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://*.sallenet.org/*",
+    "https://calendarappio.vercel.app/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "https://henwpuqmmlqwwrucuqcm.supabase.co/*"
+  ],
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "CalendarAppio Auto-Sync",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "background": {
+    "service_worker": "service-worker.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://calendarappio.vercel.app/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": [
+        "content-script.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

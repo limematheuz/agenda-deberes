@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CalendarAppio Auto-Sync</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="popup">
+      <header class="head">
+        <div class="brand">
+          <img src="../icons/icon-48.png" width="26" height="26" alt="" />
+          <div>
+            <h1>CalendarAppio</h1>
+            <p>Sincronización automática (.ics)</p>
+          </div>
+        </div>
+        <label class="toggle-wrap" title="Activar o pausar la sincronización automática">
+          <input type="checkbox" id="enabledToggle" checked />
+          <span>Auto</span>
+        </label>
+      </header>
+
+      <section class="status-card" id="statusCard">
+        <span class="dot" id="statusDot"></span>
+        <div class="status-copy">
+          <strong id="statusTitle">Comprobando estado…</strong>
+          <small id="statusDetail">Conectando con tu cuenta de CalendarAppio</small>
+        </div>
+      </section>
+
+      <section class="field">
+        <label for="intervalSelect">Actualizar tareas automáticamente</label>
+        <select id="intervalSelect">
+          <option value="1">Cada 1 minuto</option>
+          <option value="2">Cada 2 minutos (recomendado)</option>
+          <option value="5">Cada 5 minutos</option>
+        </select>
+      </section>
+
+      <section class="field">
+        <label for="icsInput">Enlace .ics de Sallenet / escuela</label>
+        <input
+          type="url"
+          id="icsInput"
+          placeholder="Se rellena solo al abrir CalendarAppio…"
+        />
+      </section>
+
+      <label class="check-row">
+        <input type="checkbox" id="dawOnlyCheck" checked />
+        <span>Ocultar entregas de otros cursos (DAM y ASIX)</span>
+      </label>
+
+      <div class="actions">
+        <button type="button" id="syncNowBtn" class="btn-primary">
+          Sincronizar ahora
+        </button>
+        <a
+          href="https://calendarappio.vercel.app"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn-secondary"
+        >
+          Abrir CalendarAppio
+        </a>
+      </div>
+    </main>
+    <script src="popup.js" type="module"></script>
+  </body>
+</html>

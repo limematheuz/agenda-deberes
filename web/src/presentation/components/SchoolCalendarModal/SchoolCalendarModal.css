@@ -106,6 +106,65 @@
   box-shadow: 0 2px 8px rgba(9, 9, 11, 0.04);
 }
 
+.school-cal-ext-active {
+  background: rgba(16, 185, 129, 0.07);
+  border-color: rgba(16, 185, 129, 0.34);
+}
+
+.school-cal-ext-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+}
+
+.school-cal-ext-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.school-cal-ext-copy strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 750;
+  color: #065f46;
+  overflow-wrap: anywhere;
+}
+
+.school-cal-ext-copy span {
+  display: block;
+  margin-top: 3px;
+  font-size: 11.8px;
+  line-height: 1.42;
+  color: #3f3f46;
+  overflow-wrap: anywhere;
+}
+
+.school-cal-ext-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.school-cal-install-steps {
+  margin: 2px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: 11.8px;
+  line-height: 1.42;
+  color: #52525b;
+}
+
+.school-cal-install-steps code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.06);
+  font-size: 11px;
+}
+
 .school-cal-section > * {
   min-width: 0;
   max-width: 100%;
@@ -625,6 +684,24 @@
 :root[data-theme="oscuro"] .school-cal-primary-card {
   background: #1c1c20;
   border-color: #38383f;
+}
+
+:root[data-theme="oscuro"] .school-cal-ext-active {
+  background: rgba(16, 185, 129, 0.11);
+  border-color: rgba(16, 185, 129, 0.36);
+}
+
+:root[data-theme="oscuro"] .school-cal-ext-copy strong {
+  color: #6ee7b7;
+}
+
+:root[data-theme="oscuro"] .school-cal-ext-copy span,
+:root[data-theme="oscuro"] .school-cal-install-steps {
+  color: #d4d4d8;
+}
+
+:root[data-theme="oscuro"] .school-cal-install-steps code {
+  background: rgba(255, 255, 255, 0.1);
 }
 
 :root[data-theme="oscuro"] .school-cal-advanced > summary {
