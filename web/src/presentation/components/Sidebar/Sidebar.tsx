@@ -158,7 +158,7 @@ export function Sidebar({
           type="button"
           className={`sub${esActiva ? " on" : ""}`}
           onClick={() => onElegir(esActiva ? "todas" : a.id)}
-          title={`Filtrar por ${a.nombre} o arrastrar a un día / sección`}
+          data-tip={`Pulsa para filtrar por ${a.nombre}, o arrástrala a un día del calendario para crear una tarea rápida`}
         >
           <span className="drag-handle" aria-hidden="true">⠿</span>
           <i className="dot" style={{ background: a.color }} />
@@ -168,7 +168,12 @@ export function Sidebar({
 
         <DropdownMenu.Root>
           <DropdownMenu.Trigger asChild>
-            <button type="button" className="sub-more-btn" aria-label={`Opciones de ${a.nombre}`}>
+            <button
+              type="button"
+              className="sub-more-btn"
+              aria-label={`Opciones de ${a.nombre}`}
+              data-tip={`Editar, mover o eliminar ${a.nombre}`}
+            >
               <Icon name="more-horizontal" size={14} />
             </button>
           </DropdownMenu.Trigger>
@@ -211,7 +216,12 @@ export function Sidebar({
         <div className="brand">
           <span className="logo"><img src="/brand/calendarappio-logo.svg?v=3" alt="" /></span>
           <span className="side-label">CalendarAppio</span>
-          <button className="more" onClick={onAlternar} aria-label={contraida ? "Abrir barra lateral" : "Cerrar barra lateral"}>
+          <button
+            className="more"
+            onClick={onAlternar}
+            aria-label={contraida ? "Abrir barra lateral" : "Cerrar barra lateral"}
+            data-tip={contraida ? "Expandir barra lateral" : "Contraer barra lateral"}
+          >
             <Icon name={contraida ? "chevron-right" : "chevron-left"} size={16} />
           </button>
         </div>
@@ -221,7 +231,7 @@ export function Sidebar({
             type="button"
             className="nav-item sidebar-search-collapsed"
             onClick={onAlternar}
-            title="Buscar..."
+            data-tip="Buscar tareas, eventos o notas"
             aria-label="Buscar"
             {...etiquetaContraida("Buscar")}
           >
@@ -236,6 +246,7 @@ export function Sidebar({
               value={textoBusqueda}
               onChange={(e) => onTextoBusqueda?.(e.target.value)}
               aria-label="Buscar tareas o notas"
+              data-tip="Escribe para buscar cualquier tarea por título o descripción"
             />
             {textoBusqueda && (
               <button
@@ -243,6 +254,7 @@ export function Sidebar({
                 className="sidebar-search-clear"
                 onClick={() => onTextoBusqueda?.("")}
                 aria-label="Limpiar búsqueda"
+                data-tip="Limpiar búsqueda"
               >
                 <Icon name="x" size={12} />
               </button>
@@ -251,20 +263,20 @@ export function Sidebar({
         )}
 
         <nav className="primary-nav" aria-label="Navegación principal">
-          <button className={`nav-item${seccion === "resumen" ? " on" : ""}`} onClick={() => onSeccion("resumen")} aria-current={seccion === "resumen" ? "page" : undefined} {...etiquetaContraida("Resumen")}>
+          <button className={`nav-item${seccion === "resumen" ? " on" : ""}`} onClick={() => onSeccion("resumen")} aria-current={seccion === "resumen" ? "page" : undefined} data-tip="Vista general de tus entregas, clases de hoy, avisos y notas" {...etiquetaContraida("Resumen")}>
             <Icon name="book" /><span className="side-label">Resumen</span>
           </button>
-          <button className={`nav-item${seccion === "calendario" ? " on" : ""}`} onClick={() => onSeccion("calendario")} aria-current={seccion === "calendario" ? "page" : undefined} {...etiquetaContraida("Calendario")}>
+          <button className={`nav-item${seccion === "calendario" ? " on" : ""}`} onClick={() => onSeccion("calendario")} aria-current={seccion === "calendario" ? "page" : undefined} data-tip="Ver calendario completo por mes, semana o día" {...etiquetaContraida("Calendario")}>
             <Icon name="calendar" /><span className="side-label">Calendario</span>
           </button>
-          <button className={`nav-item${seccion === "horario" ? " on" : ""}`} onClick={() => onSeccion("horario")} aria-current={seccion === "horario" ? "page" : undefined} {...etiquetaContraida("Horario")}>
+          <button className={`nav-item${seccion === "horario" ? " on" : ""}`} onClick={() => onSeccion("horario")} aria-current={seccion === "horario" ? "page" : undefined} data-tip="Organizar tus clases y bloques semanales fijos" {...etiquetaContraida("Horario")}>
             <Icon name="clock" /><span className="side-label">Horario</span>
           </button>
-          <button className={`nav-item${seccion === "recordatorios" ? " on" : ""}`} onClick={() => onSeccion("recordatorios")} aria-current={seccion === "recordatorios" ? "page" : undefined} {...etiquetaContraida("Recordatorios")}>
+          <button className={`nav-item${seccion === "recordatorios" ? " on" : ""}`} onClick={() => onSeccion("recordatorios")} aria-current={seccion === "recordatorios" ? "page" : undefined} data-tip="Gestionar tus recordatorios rápidos con aviso" {...etiquetaContraida("Recordatorios")}>
             <Icon name="bell" /><span className="side-label">Recordatorios</span>
             {recordatoriosPendientes > 0 && <span className="count side-label">{recordatoriosPendientes}</span>}
           </button>
-          <button className={`nav-item${seccion === "notas" ? " on" : ""}`} onClick={() => onSeccion("notas")} aria-current={seccion === "notas" ? "page" : undefined} {...etiquetaContraida("Bloc de notas")}>
+          <button className={`nav-item${seccion === "notas" ? " on" : ""}`} onClick={() => onSeccion("notas")} aria-current={seccion === "notas" ? "page" : undefined} data-tip="Apuntes rápidos y listas de verificación" {...etiquetaContraida("Bloc de notas")}>
             <Icon name="note" /><span className="side-label">Bloc de notas</span>
             {notasCount > 0 && <span className="count side-label">{notasCount}</span>}
           </button>
@@ -280,7 +292,7 @@ export function Sidebar({
               <button
                 type="button"
                 className={contraida ? "nav-item" : "sidebar-add-btn"}
-                title="Crear o gestionar"
+                data-tip="Crear una nueva asignatura/categoría o sección"
                 aria-label="Crear categoría o sección"
                 {...etiquetaContraida("Crear o gestionar")}
               >
@@ -418,7 +430,12 @@ export function Sidebar({
 
         <DropdownMenu.Root>
           <DropdownMenu.Trigger asChild>
-            <button className="user-profile-btn" {...etiquetaContraida(`${nombreVisible} · ${cursoBadge}`)} aria-label={`Cuenta de ${nombreVisible}`}>
+            <button
+              className="user-profile-btn"
+              data-tip="Editar tu perfil, compartir CalendarAppio o cerrar sesión"
+              {...etiquetaContraida(`${nombreVisible} · ${cursoBadge}`)}
+              aria-label={`Cuenta de ${nombreVisible}`}
+            >
               <span className="user-avatar" style={{ background: perfil.color }}>{iniciales}</span>
               <span className="user-info side-label">
                 <span className="user-name-row">

@@ -16,7 +16,13 @@ export function Toolbar({ tipo, onTipo, editorFiltros, asignatura, onAsignatura,
   return (
     <div className="toolbar">
       <Tabs value={tipo} onChange={onTipo} editor={editorFiltros} />
-      <select className="mfilter" value={asignatura} onChange={(e) => onAsignatura(e.target.value)} aria-label="Categoría">
+      <select
+        className="mfilter"
+        value={asignatura}
+        onChange={(e) => onAsignatura(e.target.value)}
+        aria-label="Categoría"
+        data-tip="Filtrar el calendario por una asignatura o categoría concreta"
+      >
         <option value="todas">Todas las categorías</option>
         {asignaturas.map((a) => (
           <option key={a.id} value={a.id}>

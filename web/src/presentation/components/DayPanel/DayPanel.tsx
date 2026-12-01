@@ -94,7 +94,7 @@ function TaskDescription({ texto }: { texto: string }) {
                 href={seg.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                title={seg.href}
+                data-tip={`Abrir enlace: ${seg.href}`}
                 onClick={(e) => e.stopPropagation()}
               >
                 <Icon name="link" size={12} />
@@ -317,13 +317,20 @@ export function DayPanel({
                 ) : (
                   <>
                     {esFestivo ? (
-                      <span className="holiday-card-badge" aria-hidden="true">✦</span>
+                      <span
+                        className="holiday-card-badge"
+                        aria-hidden="true"
+                        data-tip="Día festivo o no lectivo"
+                      >
+                        ✦
+                      </span>
                     ) : (
                       <input
                         type="checkbox"
                         className="task-check"
                         checked={t.hecha}
                         aria-label={`Marcar como hecho: ${t.titulo}`}
+                        data-tip={t.hecha ? "Desmarcar como completada" : "Marcar tarea como completada"}
                         onChange={() => void onToggle(t)}
                       />
                     )}
@@ -333,20 +340,36 @@ export function DayPanel({
                         <h4 className="titulo">{t.titulo}</h4>
                         <div className="chips">
                           {esFestivo ? (
-                            <span className="chip holiday-kind-chip">✦ Día no lectivo · Festivo</span>
+                            <span
+                              className="chip holiday-kind-chip"
+                              data-tip="Día sin clase incluido en el calendario escolar"
+                            >
+                              ✦ Día no lectivo · Festivo
+                            </span>
                           ) : (
                             <>
                               {a && (
-                                <span className="chip category-chip" style={{ "--c": a.color } as CSSProperties}>
+                                <span
+                                  className="chip category-chip"
+                                  style={{ "--c": a.color } as CSSProperties}
+                                  data-tip={`Categoría o asignatura: ${a.nombre}`}
+                                >
                                   <i className="dot" style={{ background: a.color }} />
                                   {a.nombre}
                                 </span>
                               )}
-                              <span className={`chip tipo-${t.tipo}`} style={{ "--task-tag": colorTipo } as CSSProperties}>
+                              <span
+                                className={`chip tipo-${t.tipo}`}
+                                style={{ "--task-tag": colorTipo } as CSSProperties}
+                                data-tip={`Tipo de evento: ${etiquetaTipo}`}
+                              >
                                 {etiquetaTipo}
                               </span>
                               {!t.hecha && (
-                                <span className={`when-pill${urg === "vencida" || urg === "hoy" || urg === "critica" ? " is-urgent" : ""}`}>
+                                <span
+                                  className={`when-pill${urg === "vencida" || urg === "hoy" || urg === "critica" ? " is-urgent" : ""}`}
+                                  data-tip="Tiempo restante hasta la fecha de esta tarea"
+                                >
                                   {describeDays(t.fecha)}
                                 </span>
                               )}
@@ -392,7 +415,7 @@ export function DayPanel({
                               href={enl.url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              title={enl.url}
+                              data-tip={`Abrir recurso adjunto (${enl.url})`}
                               onClick={(e) => e.stopPropagation()}
                             >
                               <Icon name="link" size={12} />
@@ -405,7 +428,7 @@ export function DayPanel({
                               href={t.externalData.enlaceEvento}
                               target="_blank"
                               rel="noopener noreferrer"
-                              title={t.externalData.enlaceEvento}
+                              data-tip="Abrir directamente la entrega original en Sallenet"
                               onClick={(e) => e.stopPropagation()}
                             >
                               <Icon name="link" size={12} />
@@ -416,7 +439,10 @@ export function DayPanel({
                       )}
 
                       {t.externalData?.cursoOrigen && !esFestivo && (
-                        <div className="task-origin-footnote" title={t.externalData.cursoOrigen}>
+                        <div
+                          className="task-origin-footnote"
+                          data-tip={`Importado desde Sallenet (${t.externalData.cursoOrigen})`}
+                        >
                           <span className="task-origin-badge">
                             {t.externalData.fuente === "sallenet" ? "Sallenet" : ".ics"}
                           </span>
@@ -426,11 +452,21 @@ export function DayPanel({
                     </div>
 
                     <footer className="task-card-actions">
-                      <button type="button" className="task-action edit" onClick={() => editar(t)}>
+                      <button
+                        type="button"
+                        className="task-action edit"
+                        onClick={() => editar(t)}
+                        data-tip="Cambiar título, fecha, hora, descripción o categoría"
+                      >
                         <Icon name="pencil" size={13} />
                         <span>Editar</span>
                       </button>
-                      <button type="button" className="task-action remove" onClick={() => setConfirmarBorrado(t)}>
+                      <button
+                        type="button"
+                        className="task-action remove"
+                        onClick={() => setConfirmarBorrado(t)}
+                        data-tip="Eliminar esta tarea de tu calendario"
+                      >
                         <Icon name="trash" size={13} />
                         <span>Eliminar</span>
                       </button>

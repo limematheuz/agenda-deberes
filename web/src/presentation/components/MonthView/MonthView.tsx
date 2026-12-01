@@ -62,7 +62,11 @@ export function MonthView({ year, month, tareas, asignaturas, mapaTipos, onSelec
             >
               <div className="cell-top">
                 <span className="num">{Number(d.slice(8))}</span>
-                {esDiaFestivo && <span className="cell-holiday-tag">Festivo</span>}
+                {esDiaFestivo && (
+                  <span className="cell-holiday-tag" data-tip="Día festivo o no lectivo">
+                    Festivo
+                  </span>
+                )}
               </div>
               <div className="pills">
                 {visibles.map((t) => (
@@ -84,7 +88,9 @@ export function MonthView({ year, month, tareas, asignaturas, mapaTipos, onSelec
                   </div>
                 ))}
                 {restantes > 0 && (
-                  <span className="more-events">+{restantes} más</span>
+                  <span className="more-events" data-tip="Haz clic en el día para ver todas las entregas y eventos">
+                    +{restantes} más
+                  </span>
                 )}
               </div>
               <div className="dots" aria-hidden="true">

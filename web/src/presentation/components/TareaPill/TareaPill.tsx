@@ -27,7 +27,7 @@ export function TareaPill({ tarea: t, color, detalle, etiquetaTipo, onToggle, co
     return (
       <div
         className={`pill is-holiday${compacto ? " compact" : ""}`}
-        title={t.descripcion ? `${t.titulo}\n${t.descripcion}` : t.titulo}
+        data-tip={t.descripcion ? `Festivo: ${t.titulo} — ${t.descripcion}` : `Día festivo: ${t.titulo}`}
       >
         <span className="holiday-emblem" aria-hidden="true">✦</span>
         {compacto ? (
@@ -44,17 +44,22 @@ export function TareaPill({ tarea: t, color, detalle, etiquetaTipo, onToggle, co
     );
   }
 
+  const resumenTip = `${tituloBase}${t.hora ? ` · ${t.hora.slice(0, 5)}` : ""} (${describeDays(t.fecha)})${
+    t.hecha ? " · Completada" : ""
+  }`;
+
   return (
     <div
       className={`pill${compacto ? " compact" : ""} u-${u}${t.hecha ? " done" : ""}`}
       style={colorVar(color)}
-      title={t.descripcion ? `${tituloBase}\n${t.descripcion}` : tituloBase}
+      data-tip={resumenTip}
     >
       {mostrarControl && (
         <input
           type="checkbox"
           checked={t.hecha}
           aria-label={`Hecho: ${t.titulo}`}
+          data-tip={t.hecha ? "Desmarcar tarea" : "Marcar tarea como hecha"}
           onClick={(e) => e.stopPropagation()}
           onChange={() => onToggle(t)}
         />
@@ -71,11 +76,11 @@ export function TareaPill({ tarea: t, color, detalle, etiquetaTipo, onToggle, co
         </span>
       )}
       {tieneEnlace && (
-        <span className="pill-link-ind" title="Contiene enlace" aria-label="Contiene enlace">
+        <span className="pill-link-ind" data-tip="Esta tarea contiene enlaces adjuntos" aria-label="Contiene enlace">
           <Icon name="link" size={11} />
         </span>
       )}
-      {u !== "ninguna" && !compacto && <i className="udot" title={describeDays(t.fecha)} />}
+      {u !== "ninguna" && !compacto && <i className="udot" data-tip={describeDays(t.fecha)} />}
     </div>
   );
 }

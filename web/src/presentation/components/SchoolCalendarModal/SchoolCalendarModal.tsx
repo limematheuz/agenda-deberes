@@ -17,6 +17,7 @@ interface Props {
   ultimaLecturaCarpeta?: string | null;
   mensajeEstado: { texto: string; tipo: "info" | "exito" | "alerta" } | null;
   onGuardarYSincronizarUrl: (url: string, autoSyncMinutos: number) => Promise<void>;
+  onBorrarUrl?: () => void;
   onCambiarIntervaloAutoSync?: (minutos: number) => void;
   onCambiarFiltroDamAsix: (excluir: boolean) => void;
   onImportarArchivo: (archivo: File) => Promise<void>;
@@ -53,6 +54,7 @@ export function SchoolCalendarModal({
   ultimaLecturaCarpeta = null,
   mensajeEstado,
   onGuardarYSincronizarUrl,
+  onBorrarUrl,
   onCambiarIntervaloAutoSync,
   onCambiarFiltroDamAsix,
   onImportarArchivo,
@@ -74,7 +76,7 @@ export function SchoolCalendarModal({
     }
   }, [abierto, config.url, config.autoSyncMinutos]);
 
-  const enlaceDescargaDirecta = urlConCursoCompleto(url);
+  const enlaceDescargaDirecta = urlConCursoCompleto(config.url || url);
   const soportaCarpeta = soportaCarpetaAutoSync();
   const excluirDamAsix = config.excluirDamAsix ?? true;
 
@@ -91,12 +93,16 @@ export function SchoolCalendarModal({
   };
 
   return (
-    <Dialog abierto={abierto} titulo="Sincronizar calendario (.ics)" onCerrar={onCerrar}>
+    <Dialog abierto={abierto} titulo="Actualizar calendario (.ics)" onCerrar={onCerrar}>
       <div className="school-cal-modal">
-        <div className="school-cal-summary">
-          <div>
+        {/* Resumen superior simple y tranquilizador */}
+        <div
+          className="school-cal-summary"
+          data-tip="Tus tareas importadas ya están guardadas de forma privada en tu cuenta. Aunque borres el archivo .ics de tu ordenador o Google Drive, no perderás nada."
+        >
+          <div className="school-cal-summary-copy">
             <strong>
-              {totalEventosEscolares} eventos sincronizados
+              {totalEventosEscolares} entregas guardadas en tu cuenta
               {totalFestivosCargados > 0 ? ` · ${totalFestivosCargados} festivos` : ""}
             </strong>
             <span>
@@ -106,10 +112,16 @@ export function SchoolCalendarModal({
                     month: "short",
                     hour: "2-digit",
                     minute: "2-digit",
-                  })}`
-                : "Conecta un enlace .ics o importa tu archivo de calendario"}
+                  })} · Privado y protegido`
+                : "Tus tareas quedan guardadas de forma privada en tu cuenta"}
             </span>
           </div>
+          <span
+            className="school-cal-privacy-pill"
+            data-tip="Protegido con cifrado HTTPS y acceso exclusivo de tu usuario (RLS en Supabase): nadie más puede ver tus tareas ni tu enlace."
+          >
+            🔒 Privado
+          </span>
         </div>
 
         {mensajeEstado && (
@@ -118,171 +130,28 @@ export function SchoolCalendarModal({
           </div>
         )}
 
-        <label className="school-cal-filter-check">
-          <input
-            type="checkbox"
-            checked={excluirDamAsix}
-            onChange={(e) => onCambiarFiltroDamAsix(e.target.checked)}
-          />
-          <div>
-            <strong>Ocultar entregas de otros ciclos (DAM y ASIX)</strong>
-            <span>Mantiene tus asignaturas de DAW y módulos comunes (como IPO), descartando avisos exclusivos de DAM o ASIX.</span>
-          </div>
-        </label>
-
-        <form className="school-cal-section" onSubmit={handleSubmitUrl}>
+        {/* BLOQUE PRINCIPAL ÚNICO Y CLARO: traer tareas nuevas cuando un profe publica algo */}
+        <section className="school-cal-section school-cal-primary-card">
           <div className="school-cal-section-head">
-            <h4>1. Enlace dinámico (.ics)</h4>
+            <h4>¿Un profe ha subido una tarea nueva?</h4>
             <p>
-              Guarda el enlace iCalendar de tu centro o plataforma para conservar descripciones íntegras, categorías y
-              enlaces directos de cada evento.
+              Un archivo <code>.ics</code> guardado en tu Mac o en Google Drive no cambia solo. Para traer tareas nuevas:
             </p>
-          </div>
-
-          <input
-            type="url"
-            className="school-cal-input"
-            placeholder="https://.../calendar/export_execute.php?userid=...&authtoken=..."
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            aria-label="URL del calendario .ics"
-          />
-
-          <div className="school-cal-row">
-            <label className="school-cal-interval">
-              <span>Frecuencia automática</span>
-              <select
-                value={intervalo}
-                onChange={(e) => {
-                  const mins = Number(e.target.value);
-                  setIntervalo(mins);
-                  onCambiarIntervaloAutoSync?.(mins);
-                }}
-              >
-                <option value={1}>Cada 1 min</option>
-                <option value={2}>Cada 2 min (recomendado)</option>
-                <option value={5}>Cada 5 min</option>
-                <option value={15}>Cada 15 min</option>
-              </select>
-            </label>
-
-            <button type="submit" className="primary school-cal-btn" disabled={sincronizando || !url.trim()}>
-              <Icon name="calendar" size={15} />
-              <span>{sincronizando ? "Sincronizando…" : "Guardar y sincronizar URL"}</span>
-            </button>
           </div>
 
           {enlaceDescargaDirecta && (
-            <div className="school-cal-direct-box">
-              <a
-                href={enlaceDescargaDirecta}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="school-cal-direct-link"
-                onClick={() => onIniciarDescargaNavegador?.()}
-              >
-                <Icon name="calendar" size={14} />
-                <span>
-                  {carpetaVinculada
-                    ? "Actualizar en 1 clic (descarga y auto-importa)"
-                    : "Descargar .ics actualizado desde el navegador"}
-                </span>
-              </a>
-              <small>
-                {carpetaVinculada
-                  ? `Al pulsar, tu navegador descarga el último .ics en «${carpetaVinculada}» y CalendarAppio lo importa automáticamente sin arrastrar archivos.`
-                  : "Si el servidor del centro usa protección Cloudflare frente a nubes externas, este botón descarga el .ics directo desde tu sesión del navegador."}
-              </small>
-            </div>
+            <a
+              href={enlaceDescargaDirecta}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="school-cal-step1-btn"
+              onClick={() => onIniciarDescargaNavegador?.()}
+              data-tip="Descarga desde Sallenet un archivo .ics recién generado con todas las tareas nuevas que hayan puesto tus profesores hoy."
+            >
+              <span className="step-badge">Paso 1</span>
+              <span>Descargar archivo actualizado de Sallenet</span>
+            </a>
           )}
-        </form>
-
-        {soportaCarpeta && (
-          <section className="school-cal-section">
-            <div className="school-cal-section-head">
-              <h4>2. Auto-importación desde carpeta local</h4>
-              <p>
-                Vincula exactamente la carpeta donde tu navegador guarda las descargas (normalmente{" "}
-                <code>Descargas</code> / <code>Downloads</code>): así cada `.ics` recién bajado se importa solo sin
-                mover ni arrastrar archivos.
-              </p>
-            </div>
-
-            {carpetaVinculada ? (
-              <div className={`school-cal-folder-active${!permisoCarpetaConcedido ? " is-paused" : ""}`}>
-                <div className="school-cal-folder-info">
-                  <span className={`folder-dot${!permisoCarpetaConcedido ? " is-paused" : ""}`} />
-                  <div>
-                    <strong>Vigilando carpeta «{carpetaVinculada}»</strong>
-                    <small>
-                      {permisoCarpetaConcedido
-                        ? `Se actualiza sola cada ${intervalo} min (y al instante si cambia el archivo)${
-                            ultimaLecturaCarpeta
-                              ? ` · Última revisión: ${new Date(ultimaLecturaCarpeta).toLocaleTimeString("es-ES", {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                  second: "2-digit",
-                                })}`
-                              : ""
-                          }`
-                        : "Tras reiniciar el navegador, pulsa «Activar» una vez para reanudar la lectura automática"}
-                    </small>
-                  </div>
-                </div>
-                <div className="school-cal-folder-actions">
-                  {permisoCarpetaConcedido ? (
-                    <select
-                      className="school-cal-folder-interval"
-                      aria-label="Frecuencia de sincronización de carpeta"
-                      value={intervalo}
-                      onChange={(e) => {
-                        const mins = Number(e.target.value);
-                        setIntervalo(mins);
-                        onCambiarIntervaloAutoSync?.(mins);
-                      }}
-                    >
-                      <option value={1}>Cada 1 min</option>
-                      <option value={2}>Cada 2 min</option>
-                      <option value={5}>Cada 5 min</option>
-                      <option value={15}>Cada 15 min</option>
-                    </select>
-                  ) : (
-                    <button
-                      type="button"
-                      className="primary school-cal-reactivate-btn"
-                      onClick={() => void onReactivarPermisoCarpeta()}
-                      disabled={sincronizando}
-                    >
-                      Activar auto-lectura
-                    </button>
-                  )}
-                  <button type="button" className="secondary danger-text" onClick={() => void onDesvincularCarpeta()}>
-                    Desvincular
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                className="secondary school-cal-folder-btn"
-                onClick={() => void onVincularCarpeta()}
-                disabled={sincronizando}
-              >
-                <Icon name="plus" size={15} />
-                <span>Vincular carpeta de descargas</span>
-              </button>
-            )}
-          </section>
-        )}
-
-        <section className="school-cal-section">
-          <div className="school-cal-section-head">
-            <h4>{soportaCarpeta ? "3." : "2."} Subir o arrastrar archivo .ics manualmente</h4>
-            <p>
-              Importa cualquier archivo `.ics` actualizando cambios sin duplicar eventos y conservando tus tareas
-              completadas.
-            </p>
-          </div>
 
           <div
             className={`school-cal-dropzone${arrastrando ? " is-dragging" : ""}`}
@@ -295,6 +164,7 @@ export function SchoolCalendarModal({
             onClick={() => inputArchivoRef.current?.click()}
             role="button"
             tabIndex={0}
+            data-tip="Haz clic para elegir tu archivo .ics (de Google Drive o de Descargas) o arrástralo aquí. No duplica tareas ni borra lo que ya marcaste como hecho."
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
@@ -313,34 +183,203 @@ export function SchoolCalendarModal({
                 e.target.value = "";
               }}
             />
+            {enlaceDescargaDirecta && <span className="step-badge is-dark">Paso 2</span>}
             <Icon name="calendar" size={20} />
-            <strong>{sincronizando ? "Importando eventos…" : "Haz clic o arrastra aquí un archivo .ics"}</strong>
-            <span>Soporta descripciones completas, enlaces directos y categorías</span>
+            <strong>
+              {sincronizando
+                ? "Actualizando tus tareas…"
+                : "Sube o arrastra aquí el archivo .ics"}
+            </strong>
+            <span>Actualiza entregas nuevas sin duplicar nada y respeta tus tareas completadas</span>
           </div>
         </section>
 
-        <section className="school-cal-section">
-          <div className="school-cal-section-head">
-            <h4>{soportaCarpeta ? "4." : "3."} Festivos escolares y laborales (2026–2027)</h4>
-            <p>
-              Moodle/Sallenet solo incluye entregas de asignaturas en su `.ics` y no exporta los días festivos. Puedes
-              añadir aquí el calendario oficial de festivos y vacaciones escolares de Barcelona / Catalunya.
-            </p>
-          </div>
+        {/* Preferencias directas en 1 clic: filtro DAW + festivos */}
+        <div className="school-cal-quick-prefs">
+          <label
+            className="school-cal-filter-check"
+            data-tip="Si está marcado, oculta automáticamente las tareas que sean exclusivas de DAM o ASIX y deja solo las tuyas de DAW y asignaturas comunes."
+          >
+            <input
+              type="checkbox"
+              checked={excluirDamAsix}
+              onChange={(e) => onCambiarFiltroDamAsix(e.target.checked)}
+            />
+            <div>
+              <strong>Mostrar solo mi curso (ocultar DAM y ASIX)</strong>
+              <span>Filtra entregas de otros grupos y conserva DAW + módulos comunes como IPO.</span>
+            </div>
+          </label>
+
           <button
             type="button"
             className="secondary school-cal-holidays-btn"
             onClick={() => void onCargarFestivosEscolares()}
             disabled={sincronizando}
+            data-tip="Añade o actualiza los festivos oficiales y vacaciones escolares (Navidad, Semana Santa y festivos de Barcelona) con diseño diferenciado."
           >
             <Icon name="calendar" size={15} />
             <span>
               {totalFestivosCargados > 0
-                ? `Actualizar festivos Barcelona / Catalunya 2026–2027 (${totalFestivosCargados} activos)`
-                : "Añadir festivos escolares Barcelona / Catalunya 2026–2027"}
+                ? `Festivos Barcelona 2026–2027 cargados (${totalFestivosCargados})`
+                : "Añadir festivos de Barcelona 2026–2027"}
             </span>
           </button>
-        </section>
+        </div>
+
+        {/* Opciones avanzadas plegadas con <details> para no abrumar */}
+        <details className="school-cal-advanced">
+          <summary data-tip="Opcional: guarda o borra tu enlace de Sallenet, o elige una carpeta de tu ordenador para que se lea sola.">
+            <span>Opciones opcionales (enlace guardado y carpeta automática)</span>
+            <Icon name="chevron-down" size={15} />
+          </summary>
+
+          <div className="school-cal-advanced-body">
+            <form className="school-cal-subblock" onSubmit={handleSubmitUrl}>
+              <div className="school-cal-section-head">
+                <h4>Enlace de tu calendario (.ics)</h4>
+                <p>
+                  Sirve para tener a mano el botón «Paso 1» de descarga rápida. Se guarda de forma privada solo en tu
+                  cuenta y puedes quitarlo cuando quieras.
+                </p>
+              </div>
+
+              <input
+                type="url"
+                className="school-cal-input"
+                placeholder="Pega aquí el enlace «Obtén el URL del calendari» de Sallenet…"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                aria-label="Enlace del calendario .ics"
+                data-tip="Enlace de exportación .ics de tu plataforma escolar. Solo da permiso de lectura al calendario, nunca a tu contraseña."
+              />
+
+              <div className="school-cal-row">
+                <button
+                  type="submit"
+                  className="primary school-cal-btn"
+                  disabled={sincronizando || !url.trim()}
+                  data-tip="Guarda este enlace en tu cuenta privada e intenta sincronizar."
+                >
+                  <Icon name="calendar" size={15} />
+                  <span>{sincronizando ? "Guardando…" : "Guardar enlace"}</span>
+                </button>
+
+                {config.url && onBorrarUrl && (
+                  <button
+                    type="button"
+                    className="secondary danger-outline-btn"
+                    onClick={() => {
+                      setUrl("");
+                      onBorrarUrl();
+                    }}
+                    data-tip="Borra el enlace guardado tanto de este dispositivo como de tu cuenta en Supabase (tus tareas ya importadas se mantienen)."
+                  >
+                    <Icon name="trash" size={14} />
+                    <span>Quitar enlace guardado</span>
+                  </button>
+                )}
+              </div>
+            </form>
+
+            {soportaCarpeta && (
+              <div className="school-cal-subblock">
+                <div className="school-cal-section-head">
+                  <h4>Lectura automática de una carpeta (solo en este ordenador)</h4>
+                  <p>
+                    Opcional: si eliges la carpeta donde guardas el <code>.ics</code>, CalendarAppio la revisa sola sin
+                    tener que arrastrar el archivo. Si borras el archivo de esa carpeta, tus tareas ya importadas{" "}
+                    <strong>no se borran</strong>.
+                  </p>
+                </div>
+
+                {carpetaVinculada ? (
+                  <div className={`school-cal-folder-active${!permisoCarpetaConcedido ? " is-paused" : ""}`}>
+                    <div className="school-cal-folder-info">
+                      <span className={`folder-dot${!permisoCarpetaConcedido ? " is-paused" : ""}`} />
+                      <div>
+                        <strong>Carpeta conectada: «{carpetaVinculada}»</strong>
+                        <small>
+                          {permisoCarpetaConcedido
+                            ? `Revisión automática cada ${intervalo} min${
+                                ultimaLecturaCarpeta
+                                  ? ` · Última lectura: ${new Date(ultimaLecturaCarpeta).toLocaleTimeString("es-ES", {
+                                      hour: "2-digit",
+                                      minute: "2-digit",
+                                    })}`
+                                  : ""
+                              }`
+                            : "El navegador pausó el permiso al reiniciarse. Pulsa «Reanudar» si quieres que siga leyendo esta carpeta."}
+                        </small>
+                      </div>
+                    </div>
+
+                    <div className="school-cal-folder-actions">
+                      {permisoCarpetaConcedido ? (
+                        <select
+                          className="school-cal-folder-interval"
+                          aria-label="Cada cuánto revisar la carpeta"
+                          value={intervalo}
+                          data-tip="Elige cada cuántos minutos quieres que CalendarAppio compruebe si hay un archivo .ics más reciente en esa carpeta."
+                          onChange={(e) => {
+                            const mins = Number(e.target.value);
+                            setIntervalo(mins);
+                            onCambiarIntervaloAutoSync?.(mins);
+                          }}
+                        >
+                          <option value={1}>Cada 1 min</option>
+                          <option value={2}>Cada 2 min</option>
+                          <option value={5}>Cada 5 min</option>
+                          <option value={15}>Cada 15 min</option>
+                        </select>
+                      ) : (
+                        <button
+                          type="button"
+                          className="primary school-cal-reactivate-btn"
+                          onClick={() => void onReactivarPermisoCarpeta()}
+                          disabled={sincronizando}
+                          data-tip="Vuelve a dar permiso de lectura al navegador sobre la carpeta elegida."
+                        >
+                          Reanudar lectura
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        className="secondary school-cal-change-folder-btn"
+                        onClick={() => void onVincularCarpeta()}
+                        disabled={sincronizando}
+                        data-tip="Cambia a otra carpeta (por ejemplo Descargas o tu carpeta de Google Drive)."
+                      >
+                        Cambiar carpeta
+                      </button>
+
+                      <button
+                        type="button"
+                        className="secondary danger-text"
+                        onClick={() => void onDesvincularCarpeta()}
+                        data-tip="Deja de vigilar esta carpeta. Tus tareas ya guardadas en el calendario se conservan."
+                      >
+                        Desconectar
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="secondary school-cal-folder-btn"
+                    onClick={() => void onVincularCarpeta()}
+                    disabled={sincronizando}
+                    data-tip="Elige una carpeta de tu ordenador (como Descargas o una carpeta de Google Drive) para que CalendarAppio detecte archivos .ics nuevos sola."
+                  >
+                    <Icon name="plus" size={15} />
+                    <span>Elegir carpeta automática (opcional)</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </details>
       </div>
     </Dialog>
   );

@@ -122,6 +122,11 @@ export function Tabs({ value, onChange, editor }: Props) {
             aria-selected={value === opcion.value}
             className={value === opcion.value ? "on" : ""}
             onClick={() => onChange(opcion.value)}
+            data-tip={
+              opcion.value === "todos"
+                ? "Mostrar todos los eventos, entregas y festivos"
+                : `Filtrar el calendario para ver solo «${opcion.label}»`
+            }
           >
             {opcion.label}
           </button>
@@ -147,6 +152,7 @@ export function Tabs({ value, onChange, editor }: Props) {
         onClick={() => setConfigurando((abierto) => !abierto)}
         aria-label="Personalizar filtros"
         aria-expanded={configurando}
+        data-tip="Crear, ocultar, cambiar el color o reordenar tus etiquetas de filtro"
       >
         <Icon name="sliders" size={16} />
         <span>Personalizar</span>

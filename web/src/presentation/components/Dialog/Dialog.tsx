@@ -52,7 +52,13 @@ export function Dialog({ abierto, titulo, onCerrar, children, compacto = false }
         <div className="dialog-body">
           <header className="dialog-header">
             <h1 id={tituloId} className="dialog-title cap">{titulo}</h1>
-            <button type="button" className="icon-btn dialog-close-btn" onClick={onCerrar} aria-label="Cerrar">
+            <button
+              type="button"
+              className="icon-btn dialog-close-btn"
+              onClick={onCerrar}
+              aria-label="Cerrar"
+              data-tip="Cerrar ventana (Esc)"
+            >
               <Icon name="x" size={16} />
             </button>
           </header>

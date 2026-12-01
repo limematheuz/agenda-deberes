@@ -31,6 +31,7 @@ import { SectionsModal } from "../components/SubjectsManager/SectionsModal";
 import { ColorPalettePicker } from "../components/ColorPalettePicker/ColorPalettePicker";
 import { Toolbar } from "../components/Toolbar/Toolbar";
 import { Toast } from "../components/Toast/Toast";
+import { GlobalTooltip } from "../components/Tooltip/GlobalTooltip";
 import { WeekView } from "../components/WeekView/WeekView";
 import { WeeklySchedule } from "../components/WeeklySchedule/WeeklySchedule";
 import { useAsignaturas } from "../hooks/useAsignaturas";
@@ -425,9 +426,8 @@ export function CalendarPage() {
         setCalendarioExterno((actual) => ({ ...actual, bloqueadoCloudflare: true }));
         if (!silencioso) {
           setMensajeEstadoIcs({
-            texto: carpetaIcsVinculada
-              ? `Enlace de Sallenet guardado. Pulsa «Actualizar desde Sallenet» abajo: como tienes vinculada «${carpetaIcsVinculada}», el archivo descargado se importará solo en ~1 s sin arrastrar nada.`
-              : "Enlace de Sallenet guardado. La Salle bloquea servidores externos con Cloudflare: vincula una vez tu carpeta «Descargas» abajo y después te bastará pulsar «Actualizar desde Sallenet».",
+            texto:
+              "Enlace guardado en tu cuenta privada. Usa el botón «Paso 1: Descargar archivo actualizado de Sallenet» y luego súbelo debajo.",
             tipo: "info",
           });
         }
@@ -479,6 +479,18 @@ export function CalendarPage() {
       syncIcsEnCursoRef.current = false;
       setSincronizandoIcs(false);
     }
+  };
+
+  const borrarUrlIcs = (): void => {
+    setCalendarioExterno((actual) => ({
+      ...actual,
+      url: "",
+      bloqueadoCloudflare: false,
+    }));
+    setMensajeEstadoIcs({
+      texto: "Enlace eliminado de tu cuenta. Tus tareas ya guardadas se mantienen intactas.",
+      tipo: "info",
+    });
   };
 
   const importarArchivoIcs = async (archivo: File): Promise<void> => {
@@ -1026,12 +1038,13 @@ export function CalendarPage() {
               type="button"
               className={`synced-compact status-${syncState.status}`}
               onClick={syncState.syncNow}
-              title={
+              data-tip-pos="bottom"
+              data-tip={
                 syncState.status === "offline"
                   ? "Sin internet: tus cambios se guardan en este dispositivo y se subirán automáticamente al reconectar"
                   : syncState.pendingCount > 0
-                    ? "Pulsa para sincronizar ahora los cambios pendientes"
-                    : "Tus datos se guardan y sincronizan automáticamente en tu cuenta"
+                    ? "Pulsa para sincronizar ahora los cambios pendientes con tu cuenta"
+                    : "Tus tareas y ajustes están guardados y protegidos en tu cuenta privada"
               }
             >
               <i className={`synced-dot status-${syncState.status}`} />
@@ -1047,7 +1060,8 @@ export function CalendarPage() {
               type="button"
               className="ics-header-btn"
               onClick={() => setModalCalendarioEscolar(true)}
-              title="Sincronizar o importar calendario (.ics)"
+              data-tip-pos="bottom"
+              data-tip="Importar o actualizar tareas desde un archivo .ics (por ejemplo de Sallenet) y gestionar festivos"
             >
               <Icon name="calendar" size={14} />
               <span>Sincronizar .ics</span>
@@ -1066,11 +1080,11 @@ export function CalendarPage() {
               onSelectRecordatorio={() => setSeccion("recordatorios")}
             />
             <div className="theme-pill desktop-theme-pill" aria-label="Apariencia">
-              <button aria-label="Modo claro" className={tema === "claro" ? "on" : ""} onClick={() => setTema("claro")}><Icon name="sun" size={14} /><span>Claro</span></button>
-              <button aria-label="Modo oscuro" className={tema === "oscuro" ? "on" : ""} onClick={() => setTema("oscuro")}><Icon name="moon" size={14} /><span>Oscuro</span></button>
+              <button aria-label="Modo claro" data-tip-pos="bottom" data-tip="Cambiar a modo claro" className={tema === "claro" ? "on" : ""} onClick={() => setTema("claro")}><Icon name="sun" size={14} /><span>Claro</span></button>
+              <button aria-label="Modo oscuro" data-tip-pos="bottom" data-tip="Cambiar a modo oscuro" className={tema === "oscuro" ? "on" : ""} onClick={() => setTema("oscuro")}><Icon name="moon" size={14} /><span>Oscuro</span></button>
             </div>
             <div className="mobile-actions">
-              <button className="icon-btn" onClick={() => setMenuMovil((abierto) => !abierto)} aria-label="Abrir menú" aria-expanded={menuMovil}><Icon name="menu" /></button>
+              <button className="icon-btn" onClick={() => setMenuMovil((abierto) => !abierto)} aria-label="Abrir menú" data-tip-pos="bottom" data-tip="Abrir menú de navegación" aria-expanded={menuMovil}><Icon name="menu" /></button>
             </div>
           </div>
         </div>
@@ -1777,6 +1791,7 @@ export function CalendarPage() {
         ultimaLecturaCarpeta={ultimaLecturaCarpetaIcs}
         mensajeEstado={mensajeEstadoIcs}
         onGuardarYSincronizarUrl={guardarYSincronizarUrlIcs}
+        onBorrarUrl={borrarUrlIcs}
         onCambiarIntervaloAutoSync={cambiarIntervaloAutoSync}
         onCambiarFiltroDamAsix={cambiarFiltroDamAsix}
         onImportarArchivo={importarArchivoIcs}
@@ -1839,6 +1854,7 @@ export function CalendarPage() {
           </div>
         </form>
       </Dialog>
+      <GlobalTooltip />
     </div>
   );
 }

@@ -89,7 +89,8 @@ export function NotificationPanel({
         onClick={() => setOpen((v) => !v)}
         aria-label="Abrir centro de avisos"
         aria-expanded={open}
-        title="Centro de avisos y notificaciones"
+        data-tip-pos="bottom"
+        data-tip="Ver entregas próximas, recordatorios y configurar notificaciones"
       >
         <Icon name="bell" size={18} />
         {badgeTotal > 0 ? (
@@ -118,7 +119,7 @@ export function NotificationPanel({
                   type="button"
                   className="notifications-status-btn is-active"
                   onClick={onTest}
-                  title="Enviar una notificación de prueba a este dispositivo"
+                  data-tip="Enviar ahora mismo un aviso de prueba a este dispositivo"
                 >
                   <span className="status-led" aria-hidden="true" />
                   <span>Probar</span>
@@ -172,7 +173,7 @@ export function NotificationPanel({
                       <button
                         type="button"
                         className="notification-done-btn"
-                        title="Marcar recordatorio como completado"
+                        data-tip="Marcar recordatorio como completado"
                         aria-label={`Completar ${r.titulo}`}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -223,7 +224,7 @@ export function NotificationPanel({
                       <button
                         type="button"
                         className="notification-done-btn"
-                        title="Marcar tarea como completada"
+                        data-tip="Marcar como hecha (desaparecerá de los avisos pendientes)"
                         aria-label={`Completar ${t.titulo}`}
                         onClick={(e) => {
                           e.stopPropagation();
