@@ -704,6 +704,8 @@ export function CalendarPage() {
     };
   }, [cloudCargado, carpetaIcsVinculada, calendarioExterno.autoSyncMinutos]);
 
+  const avisoSesionExtMostradoRef = useRef(false);
+
   // Puente automático con la extensión de Chrome (CalendarAppio Auto-Sync):
   // Recibe actualizaciones cada 1–2 min sin descargar archivos y envía automáticamente la URL + sesión.
   useEffect(() => {
@@ -714,30 +716,45 @@ export function CalendarPage() {
 
       if (data.type === "EXT_READY") {
         const st = (data.state as Record<string, unknown> | undefined) ?? {};
+        const estadoExt = (st.lastStatus as EstadoExtensionAutoSync["estado"]) || "ok";
+        const msgExt = typeof st.lastMessage === "string" ? st.lastMessage : null;
         setExtensionAutoSync({
           conectada: true,
-          version: typeof data.version === "string" ? data.version : "1.0.0",
+          version: typeof data.version === "string" ? data.version : "1.0.1",
           ultimaRevision: typeof st.lastSyncAt === "string" ? st.lastSyncAt : null,
-          estado: (st.lastStatus as EstadoExtensionAutoSync["estado"]) || "ok",
-          mensaje: typeof st.lastMessage === "string" ? st.lastMessage : null,
+          estado: estadoExt,
+          mensaje: msgExt,
         });
+        if (estadoExt === "attention" && msgExt && !avisoSesionExtMostradoRef.current) {
+          avisoSesionExtMostradoRef.current = true;
+          setToast({ mensaje: msgExt, tipo: "error" });
+        }
         return;
       }
 
       if (data.type === "EXT_STATUS") {
         const st = (data.state as Record<string, unknown> | undefined) ?? {};
+        const estadoExt =
+          (st.lastStatus as EstadoExtensionAutoSync["estado"]) ||
+          (st.status as EstadoExtensionAutoSync["estado"]) ||
+          "ok";
+        const msgExt =
+          typeof st.lastMessage === "string"
+            ? st.lastMessage
+            : typeof st.message === "string"
+              ? st.message
+              : null;
         setExtensionAutoSync((prev) => ({
           conectada: true,
-          version: prev.version ?? "1.0.0",
+          version: prev.version ?? "1.0.1",
           ultimaRevision: typeof st.lastSyncAt === "string" ? st.lastSyncAt : prev.ultimaRevision,
-          estado: (st.lastStatus as EstadoExtensionAutoSync["estado"]) || (st.status as EstadoExtensionAutoSync["estado"]) || prev.estado,
-          mensaje:
-            typeof st.lastMessage === "string"
-              ? st.lastMessage
-              : typeof st.message === "string"
-                ? st.message
-                : prev.mensaje,
+          estado: estadoExt || prev.estado,
+          mensaje: msgExt ?? prev.mensaje,
         }));
+        if (estadoExt === "attention" && msgExt && !avisoSesionExtMostradoRef.current) {
+          avisoSesionExtMostradoRef.current = true;
+          setToast({ mensaje: msgExt, tipo: "error" });
+        }
         return;
       }
 
@@ -783,6 +800,7 @@ export function CalendarPage() {
       icsUrl: calendarioExterno.url,
       intervalMinutes: calendarioExterno.autoSyncMinutos || 2,
       excluirDamAsix: calendarioExterno.excluirDamAsix ?? true,
+      forceNow: true,
     });
   }, [
     cloudCargado,

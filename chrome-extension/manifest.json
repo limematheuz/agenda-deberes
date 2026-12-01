@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CalendarAppio · Auto-Sync (.ics)",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Sincroniza automáticamente cada 1 o 2 minutos las entregas nuevas de tu escuela (.ics / Sallenet) con tu cuenta de CalendarAppio sin descargar archivos.",
   "permissions": [
     "alarms",
@@ -41,6 +41,15 @@
       ],
       "js": [
         "content-script.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://*.sallenet.org/*"
+      ],
+      "js": [
+        "sallenet-sync.js"
       ],
       "run_at": "document_idle"
     }

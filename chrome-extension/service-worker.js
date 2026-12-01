@@ -94,6 +94,7 @@ async function ejecutarSincronizacion(forzar = false) {
 
     const feeds = [];
     let requiereSesionNavegador = false;
+    let ultimoHttpStatus = 0;
 
     for (const u of urls) {
       const resp = await fetch(u, {
@@ -104,6 +105,7 @@ async function ejecutarSincronizacion(forzar = false) {
           Accept: "text/calendar, text/plain;q=0.9, */*;q=0.5",
         },
       });
+      ultimoHttpStatus = resp.status;
       const texto = await resp.text();
       const cfMitigated = resp.headers.get("cf-mitigated") || "";
       if (
@@ -119,12 +121,37 @@ async function ejecutarSincronizacion(forzar = false) {
       }
     }
 
+    // Si el fetch del Service Worker fue bloqueado, probamos a pedirlo desde una pestaña abierta de Sallenet (mismo origen)
+    if (feeds.length === 0) {
+      try {
+        const tabsSallenet = await chrome.tabs.query({ url: ["https://*.sallenet.org/*"] });
+        for (const t of tabsSallenet) {
+          if (!t.id) continue;
+          try {
+            const resTab = await chrome.tabs.sendMessage(t.id, {
+              type: "SALLENET_FETCH_ICS",
+              urls,
+            });
+            if (resTab?.ok && Array.isArray(resTab.feeds) && resTab.feeds.length > 0) {
+              feeds.push(...resTab.feeds);
+              requiereSesionNavegador = false;
+              break;
+            }
+          } catch {
+            // Content script aún no inyectado en esa pestaña
+          }
+        }
+      } catch {
+        // Sin pestañas de Sallenet abiertas
+      }
+    }
+
     const ahoraIso = new Date().toISOString();
 
     if (feeds.length === 0) {
       const estadoError = requiereSesionNavegador
-        ? "Abre Sallenet una vez en este navegador para renovar la sesión y seguirá sincronizando sola."
-        : "No se pudo leer el archivo .ics desde el enlace configurado.";
+        ? "Abre gracia.sallenet.org una vez en este Chrome para validar tu sesión y seguirá sincronizando sola."
+        : `No se pudo leer el .ics desde Sallenet${ultimoHttpStatus ? ` (HTTP ${ultimoHttpStatus})` : ""}.`;
 
       await chrome.storage.local.set({
         lastAttemptAt: ahoraIso,
@@ -236,6 +263,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   (async () => {
     if (!message || typeof message.type !== "string") {
       sendResponse({ ok: false });
+      return;
+    }
+
+    if (message.type === "SALLENET_PAGE_OPENED") {
+      const res = await ejecutarSincronizacion(true);
+      sendResponse({ ok: Boolean(res?.ok) });
       return;
     }
 

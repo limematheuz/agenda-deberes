@@ -177,6 +177,18 @@ export function SchoolCalendarModal({
                 <option value={5}>Cada 5 minutos</option>
               </select>
 
+              {extensionEstado?.estado === "attention" && (
+                <a
+                  href="https://gracia.sallenet.org"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="secondary school-cal-change-folder-btn"
+                  data-tip="Abre Sallenet una vez en este navegador para validar tu sesión; en cuanto cargue se sincronizará sola."
+                >
+                  Abrir Sallenet 1 vez
+                </a>
+              )}
+
               <button
                 type="button"
                 className="primary school-cal-btn"
